@@ -1,0 +1,498 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------- themes */
+
+:root {
+  color-scheme: light;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+
+  /* Light theme tokens (space-separated RGB for Tailwind alpha support) */
+  --c-app: 248 250 252; /* slate-50 page background */
+  --c-panel: 255 255 255; /* white panels */
+  --c-raised: 241 245 249; /* slate-100 inputs / cards */
+  --c-strong: 15 23 42; /* slate-900 primary text */
+  --c-mid: 51 65 85; /* slate-700 secondary text */
+  --c-soft: 100 116 139; /* slate-500 tertiary text */
+  --c-faint: 148 163 184; /* slate-400 placeholders */
+  --c-edge: 226 232 240; /* slate-200 subtle border */
+  --c-edge2: 203 213 225; /* slate-300 strong border */
+  --c-wash: 15 23 42; /* hover wash base (used at low alpha) */
+  --c-accent: 14 165 233; /* sky-500 */
+  --c-accent-text: 2 132 199; /* sky-600 accent text */
+  --c-map-bg: 226 232 240;
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* AMOLED pitch-black theme */
+  --c-app: 0 0 0; /* pure black page */
+  --c-panel: 0 0 0; /* pure black panels */
+  --c-raised: 18 18 18; /* faint lift for inputs / cards */
+  --c-strong: 248 250 252; /* slate-50 */
+  --c-mid: 203 213 225; /* slate-300 */
+  --c-soft: 148 163 184; /* slate-400 */
+  --c-faint: 100 116 139; /* slate-500 */
+  --c-edge: 38 38 38; /* near-black subtle border */
+  --c-edge2: 64 64 64; /* neutral-700 strong border */
+  --c-wash: 255 255 255; /* hover wash base */
+  --c-accent: 14 165 233; /* sky-500 */
+  --c-accent-text: 125 211 252; /* sky-300 accent text */
+  --c-map-bg: 0 0 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: rgb(var(--c-app));
+  color: rgb(var(--c-mid));
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--c-edge2));
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--c-soft));
+}
+
+/* ------------------------------------------------------------------ map */
+
+.leaflet-container {
+  background: rgb(var(--c-map-bg));
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  z-index: 0;
+}
+
+/* Invert OSM tiles only in dark mode for the AMOLED look. */
+.dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.9) saturate(0.72);
+}
+
+.leaflet-control-zoom {
+  border: 1px solid rgb(var(--c-edge)) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.35) !important;
+}
+
+.leaflet-control-zoom a {
+  background: rgb(var(--c-panel) / 0.92) !important;
+  color: rgb(var(--c-mid)) !important;
+  border-bottom-color: rgb(var(--c-edge)) !important;
+  width: 32px !important;
+  height: 32px !important;
+  line-height: 32px !important;
+  font-size: 18px !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background: rgb(var(--c-raised)) !important;
+  color: rgb(var(--c-strong)) !important;
+}
+
+.leaflet-control-attribution {
+  background: rgb(var(--c-panel) / 0.72) !important;
+  color: rgb(var(--c-soft)) !important;
+  font-size: 10px !important;
+  border-radius: 6px 0 0 0;
+}
+.leaflet-control-attribution a {
+  color: rgb(var(--c-accent-text)) !important;
+}
+
+.leaflet-tooltip.tower-tooltip,
+.leaflet-tooltip.home-tooltip {
+  background: rgb(var(--c-panel) / 0.96);
+  border: 1px solid rgb(var(--c-edge2));
+  border-radius: 10px;
+  color: rgb(var(--c-strong));
+  box-shadow: 0 14px 30px -14px rgba(0, 0, 0, 0.5);
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.leaflet-tooltip.tower-tooltip::before,
+.leaflet-tooltip.home-tooltip::before {
+  border-top-color: rgb(var(--c-edge2));
+}
+
+/* --------------------------------------------------------------- markers */
+
+.tower-marker-anchor {
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+}
+
+.tower-marker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  pointer-events: none;
+}
+
+/* Single-operator pin and zoomed-out operator count. */
+.tower-marker--single {
+  transform: translate(-50%, -17px);
+}
+
+.tower-marker__single {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.tower-marker__single:focus-visible {
+  outline: none;
+}
+
+.tower-marker__single:focus-visible .tower-marker__pin {
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.8), 0 6px 16px -4px rgba(0, 0, 0, 0.45);
+}
+
+.tower-marker__halo {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  border-radius: 999px;
+  opacity: 0.35;
+  pointer-events: none;
+  animation: marker-pulse 2.6s ease-out infinite;
+}
+
+.tower-marker__pin {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.45);
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.tower-marker__logo {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+/* Collapsed shared mast: the operator count sits inside a neutral pin circle. */
+.tower-marker__count {
+  color: rgb(var(--c-strong));
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/*
+ * Expanded shared mast: a slim horizontal rail of circular operator logos
+ * anchored above the site by a short stem and dot. It covers only ~36px of
+ * map height instead of a multi-row card, and every logo is its own button.
+ */
+.tower-marker--shared {
+  transform: translate(-50%, calc(-100% - 14px));
+}
+
+.shared-rail {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--c-edge2) / 0.9);
+  background: rgb(var(--c-panel) / 0.94);
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.shared-op {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 2px solid var(--op-color, rgb(var(--c-edge2)));
+  background: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+}
+
+.shared-op:hover {
+  transform: translateY(-2px) scale(1.06);
+  box-shadow: 0 4px 10px -2px rgba(0, 0, 0, 0.45);
+}
+
+.shared-op:active {
+  transform: scale(0.95);
+}
+
+.shared-op:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.shared-op__logo-tile {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.shared-op__logo {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+/* Operator name appears only on hover/focus, so the rail stays compact. */
+.shared-op__tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  z-index: 5;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid rgb(var(--c-edge2));
+  background: rgb(var(--c-panel) / 0.97);
+  color: rgb(var(--c-strong));
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 3px);
+  pointer-events: none;
+  box-shadow: 0 8px 18px -10px rgba(0, 0, 0, 0.55);
+  transition: opacity 110ms ease, transform 110ms ease;
+}
+
+.shared-op:hover .shared-op__tip,
+.shared-op:focus-visible .shared-op__tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.shared-op__status {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1.5px solid rgb(var(--c-panel));
+  pointer-events: none;
+}
+
+.shared-op--selected {
+  transform: translateY(-1px) scale(1.06);
+}
+
+/* Keep the sky selection ring even while the button is hovered. */
+.shared-op--selected,
+.shared-op--selected:hover {
+  box-shadow: 0 0 0 2px rgb(var(--c-panel)), 0 0 0 4.5px #38bdf8, 0 4px 10px -2px rgba(0, 0, 0, 0.45);
+}
+
+.shared-op--selected:hover {
+  transform: translateY(-2px) scale(1.08);
+}
+
+.shared-op--historical {
+  border-style: dashed;
+}
+
+.shared-op--historical .shared-op__logo-tile,
+.shared-op--likely-stale .shared-op__logo-tile {
+  opacity: 0.78;
+}
+
+.shared-op--likely-stale {
+  border-style: dashed;
+}
+
+.tower-marker__stem {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 2px;
+  height: 14px;
+  transform: translateX(-50%);
+  background: rgb(var(--c-soft) / 0.85);
+  pointer-events: none;
+}
+
+.tower-marker__base {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 14px);
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  border: 2px solid rgb(var(--c-strong) / 0.75);
+  background: rgb(var(--c-panel));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.tower-marker--historical .tower-marker__pin,
+.tower-marker--historical .shared-rail {
+  border-style: dashed;
+}
+
+.tower-marker--mixed .tower-marker__halo {
+  opacity: 0.22;
+}
+
+.tower-marker--likely-stale .tower-marker__pin {
+  border-color: #f97316 !important;
+  border-style: dashed;
+}
+
+.tower-marker--likely-stale .tower-marker__halo {
+  opacity: 0.18;
+}
+
+.tower-marker--faded {
+  opacity: 0.3;
+  transition: opacity 160ms ease;
+}
+
+.tower-marker--faded:hover {
+  opacity: 0.78;
+}
+
+/* Shared mast: keep the site controls clickable even when its container is faded. */
+.tower-marker--faded:hover .shared-rail {
+  opacity: 1;
+}
+
+.tower-marker__label {
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgb(var(--c-panel) / 0.93);
+  border: 1px solid rgb(var(--c-edge2));
+  color: rgb(var(--c-strong));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow: 0 8px 18px -10px rgba(0, 0, 0, 0.5);
+}
+
+.tower-marker--selected .tower-marker__pin {
+  border-color: #fff;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.55), 0 8px 20px -4px rgba(0, 0, 0, 0.5);
+  transform: scale(1.12);
+}
+
+.tower-marker--selected .tower-marker__label {
+  border-color: rgba(56, 189, 248, 0.8);
+  color: rgb(var(--c-accent-text));
+}
+
+.tower-marker--selected .shared-rail {
+  border-color: rgba(56, 189, 248, 0.72);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25), 0 14px 26px -12px rgba(0, 0, 0, 0.6);
+}
+
+.tower-marker--selected .tower-marker__base {
+  border-color: #e0f2fe;
+  background: #38bdf8;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.3);
+}
+
+@keyframes marker-pulse {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.home-marker-anchor {
+  background: transparent;
+  border: 0;
+}
+.home-marker {
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #0ea5e9;
+  border: 3px solid #e0f2fe;
+  box-shadow: 0 0 0 6px rgba(14, 165, 233, 0.2), 0 8px 18px -6px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+.home-marker__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #fff;
+}
+
+/* ---------------------------------------------------------------- inputs */
+
+input[type='password']::-ms-reveal,
+input[type='password']::-ms-clear {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .leaflet-control-attribution {
+    font-size: 9px !important;
+  }
+}
