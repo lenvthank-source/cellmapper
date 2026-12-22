@@ -539,6 +539,40 @@ body {
   background: #fff;
 }
 
+/* OpenStreetMap-mapped communication towers: small dashed slate badges,
+   deliberately distinct from the operator-coloured OpenCelliD pins. */
+.osm-tower-marker-anchor {
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+}
+
+.osm-tower {
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgb(var(--c-panel) / 0.88);
+  border: 1.5px dashed rgb(var(--c-soft) / 0.95);
+  color: rgb(var(--c-mid));
+  box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  cursor: help;
+  transition: transform 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.osm-tower:hover {
+  transform: translate(-50%, -50%) scale(1.15);
+  border-color: rgb(var(--c-accent) / 0.9);
+  color: rgb(var(--c-accent-text));
+}
+
+.leaflet-tooltip.osm-tooltip {
+  border-style: dashed;
+}
+
 /* ---------------------------------------------------------------- inputs */
 
 input[type='password']::-ms-reveal,

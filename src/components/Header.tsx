@@ -85,7 +85,7 @@ function Credits({
   return (
     <div
       className={`flex shrink-0 items-center gap-1.5 tabular-nums ${compact ? 'w-[3.25rem] justify-end' : 'pr-1'} ${className}`}
-      title={`Estimated credits left today. OpenCelliD allows ~1,000 credits/day; a 1.5 km scan box costs ~30 credits per request (extra pages cost more). This is a local estimate — it resets daily.`}
+      title={`Estimated credits left today. OpenCelliD bills 1 credit per returned cell; counting a box first costs 2. Free allowance ~1,000 credits/day. This meter is a local estimate — it resets daily.`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
       <span className={`font-mono text-[11px] font-semibold ${tone}`}>
@@ -156,7 +156,7 @@ function ScanButton({
       disabled={scanning}
       title={
         scanReady
-          ? 'Scans the green 1.5 × 1.5 km box at the map centre. OpenCelliD bills by area (~30 credits per request; extra pages cost more).'
+          ? 'Counts the cells in the green 1.5 × 1.5 km box first (2 credits), then fetches them. OpenCelliD bills 1 credit per returned cell (up to 150 per scan).'
           : 'Choose a specific area first — zoom in until the scan box turns green, or use “Zoom to scan box”.'
       }
       className={`inline-flex h-9 min-w-[6.75rem] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3.5 text-xs font-bold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}

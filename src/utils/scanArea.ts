@@ -4,18 +4,17 @@ import { normalizeLongitude } from './geoMath';
 /**
  * Credit-conscious scan geometry.
  *
- * OpenCelliD bills by BBOX area (observed rate: ~37 credits for ~2.9 km²),
- * so the app always targets one fixed 1.5 km × 1.5 km box (~2.25 km², ~30
- * credits per request) at the map centre. The box never grows with the
- * viewport. Users are asked to zoom in until the visible map is a local,
- * specific area before the box becomes searchable (green).
+ * OpenCelliD bills the Area API per returned cell (1 credit each), so the app
+ * always targets one fixed 1.5 km × 1.5 km box at the map centre and
+ * pre-counts its cells (`getInAreaSize`, 2 credits) before spending anything
+ * on cell rows. The box never grows with the viewport. Users are asked to
+ * zoom in until the visible map is a local, specific area before the box
+ * becomes searchable (green).
  */
 export const SCAN_BOX_SIDE_M = 1_500;
 /** The map view must be no wider/taller than this to enable scanning. */
 export const MAX_VIEW_SPAN_M = 7_000;
 const METRES_PER_DEG_LAT = 110_574;
-/** Observed dashboard rate: ~37 credits for a ~2.9 km² request. */
-export const CREDITS_PER_KM2 = 13;
 
 export interface ScanArea {
   /** Exact BBOX that is sent to OpenCelliD. */
@@ -23,8 +22,6 @@ export interface ScanArea {
   center: { lat: number; lon: number };
   sideM: number;
   areaKm2: number;
-  /** Conservative credit estimate for one request covering this box. */
-  estimatedCredits: number;
   /** Current map view dimensions in metres, used for the zoom-in guard. */
   viewWidthM: number;
   viewHeightM: number;
@@ -58,10 +55,6 @@ export function areaKm2(bounds: MapViewport): number {
   return Math.max(0, widthM * heightM) / 1_000_000;
 }
 
-export function estimateCredits(bounds: MapViewport): number {
-  return Math.max(1, Math.ceil(areaKm2(bounds) * CREDITS_PER_KM2));
-}
-
 /**
  * Describe the scan box for the current viewport: a fixed 1.5 km square at
  * the map centre, plus whether the view itself is specific enough to search.
@@ -93,7 +86,6 @@ export function describeScanArea(viewport: MapViewport): ScanArea {
     center: { lat: round5(centerLat), lon: round5(centerLon) },
     sideM: SCAN_BOX_SIDE_M,
     areaKm2: area,
-    estimatedCredits: Math.max(1, Math.ceil(area * CREDITS_PER_KM2)),
     viewWidthM,
     viewHeightM,
     ready: valid && viewWidthM <= MAX_VIEW_SPAN_M && viewHeightM <= MAX_VIEW_SPAN_M,

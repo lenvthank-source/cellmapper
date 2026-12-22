@@ -12,6 +12,8 @@ interface SidebarProps {
   /** Stale bands hidden across non-historical towers. */
   hiddenStaleBandCount: number;
   filters: TowerFilters;
+  /** Live status of the OpenStreetMap tower overlay. */
+  osmInfo: { loading: boolean; error: boolean; count: number };
   open: boolean;
   onChange: (filters: TowerFilters) => void;
   onClose: () => void;
@@ -104,6 +106,7 @@ export function Sidebar({
   hiddenHistoricalCount,
   hiddenStaleBandCount,
   filters,
+  osmInfo,
   open,
   onChange,
   onClose,
@@ -287,6 +290,23 @@ export function Sidebar({
               label="Show distance from home pin"
               hint="Dashed line to selected tower"
             />
+            <ToggleRow
+              checked={filters.showOsmTowers}
+              onToggle={() => onChange({ ...filters, showOsmTowers: !filters.showOsmTowers })}
+              label="Show OSM mapped towers"
+              hint="OpenStreetMap cell masts via Overpass (free, no key)"
+            />
+            {filters.showOsmTowers && (
+              <p className="px-2 text-[10px] leading-snug text-tertiary">
+                {osmInfo.loading
+                  ? 'Loading OSM towers for this area…'
+                  : osmInfo.error
+                    ? 'OSM overlay unavailable right now (Overpass is shared and rate-limited). It will retry as you move the scan box.'
+                    : osmInfo.count > 0
+                      ? `${osmInfo.count} OSM tower${osmInfo.count === 1 ? '' : 's'} near this scan box · cached for 7 days`
+                      : 'No OSM-mapped communication towers near this scan box yet.'}
+              </p>
+            )}
           </div>
         </section>
 

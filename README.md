@@ -35,14 +35,18 @@ There is **no backend and no database** — everything runs in the browser and d
 
 ## Highlights
 
-- **Credit-conscious live scan** — queries `GET /cell/getInArea` for a fixed **1.5 km × 1.5 km box**
-  (~2.25 km², base ~30 estimated credits) at the map centre, up to 50 cells per request and 150 per box.
-  A visible scan box turns **amber** when the view is too broad and **green** when it is ready to scan.
-  Rejected boxes are subdivided automatically, and scans stop at a hard cap of 12 requests / 180
-  estimated credits to protect the daily allowance.
+- **Credit-conscious live scan** — queries `GET /cell/getInArea` for a fixed **1.5 km × 1.5 km box** at
+  the map centre. OpenCelliD bills **1 credit per returned cell**, so the app first pre-counts the box
+  with `getInAreaSize` (flat 2 credits): you see the exact cell count and price before any rows are
+  fetched, and empty boxes are skipped entirely (only the 2-credit count is spent). A visible scan box
+  turns **amber** when the view is too broad and **green** when it is ready to scan. Scans are capped at
+  150 cells / 12 requests per box.
 - **Browser scan cache** — successful scans are saved in `localStorage` and restored after reload or a
   return visit. Rescanning an area already saved in this browser reuses the local records instead of
   spending credits again.
+- **OpenStreetMap tower overlay** — a free, keyless layer (Overpass API) shows communication masts
+  mapped in OpenStreetMap near the scan box, with operator tags where available. Results are cached per
+  ~400 m grid cell for 7 days to stay polite to the rate-limited public instances.
 - **Telecom dictionary** — maps public Indian MCC/MNC assignments (213 across MCC 404 and 405) plus
   selected global pairs to real operators, circles and brand colours. Retired brands such as Aircel,
   Uninor, Tata Docomo, Idea, Vodafone, Loop, S Tel and Reliance Communications keep their real names
@@ -104,21 +108,36 @@ Your location is used only in the browser to centre the map and set the rooftop 
 
 ### Scanning
 
-- A scan covers the fixed **1.5 km × 1.5 km box** at the map centre. The base request costs about 30
-  estimated credits at OpenCelliD's observed 13 credits/km² rate; extra result pages cost roughly 30
-  credits each.
+- A scan covers the fixed **1.5 km × 1.5 km box** at the map centre. OpenCelliD's Area API bills
+  **1 credit per returned cell** (`getInArea`), so every scan starts with a cheap **cell pre-count**
+  (`getInAreaSize`, 2 credits) that reports the exact number of cells in the box — and the exact price
+  of fetching them — before anything else is spent.
+- If the counter finds **0 cells**, the scan is skipped: only the 2-credit count is used, and the empty
+  result is cached so re-scanning that box stays free.
 - Whole cities and countries cannot be scanned in one request. When the map view is too broad, the box
   turns amber, the message says **“Choose a specific area”**, and **Zoom to scan box** is offered as a
   one-click way to zoom to a valid search area. No API request is made while the box is amber.
-- When the view is specific enough, the box turns green and **Scan Area** becomes available.
+- When the view is specific enough, the box turns green and **Scan Area** becomes available. At most
+  **150 cells** (3 pages of 50) are fetched per scan; denser boxes are reported as partial so you can
+  pan to neighbouring spots.
 - Successful scans are stored in this browser's `localStorage`. Reloading restores the last saved scan,
   and pressing **Scan Area** again over the same area uses the cache instead of sending another request.
 - The app keeps up to 24 saved scan boxes. Older boxes are dropped first, so storage stays within the
   browser's local-storage limits. Clearing site data removes the cache.
-- The header credit meter is a **local estimate** based on scans made in this browser; OpenCelliD does
-  not expose a balance endpoint.
+- The header credit meter is a **local estimate** based on scans made in this browser (pre-counts and
+  per-cell fetches are tracked exactly); OpenCelliD does not expose a balance endpoint.
 - Cells without dates are normal from the JSON API. They still appear when their technology and band
   are plausible for the operator.
+
+### OSM tower overlay
+
+- Enable **Show OSM mapped towers** in the sidebar to draw OpenStreetMap communication masts near the
+  scan box as small dashed slate badges (hover for operator/name when tagged).
+- The layer queries the free Overpass API — no key, no credits. Public instances are shared and
+  rate-limited, so results are cached per ~400 m grid cell for 7 days and requests are debounced while
+  you pan. If Overpass is busy the overlay quietly keeps the last results and retries as the box moves.
+- OSM tower mapping is sparse in many countries (especially India); treat it as a complement to
+  OpenCelliD, not a replacement.
 
 ### Reading the map
 
@@ -142,7 +161,8 @@ The sidebar controls:
   current network.
 - **Operators, radios and bands** — filter what is displayed; each row shows how many towers or cells
   are affected.
-- **Map overlays** — toggle sector cones and the dashed rooftop-to-mast line.
+- **Map overlays** — toggle sector cones, the dashed rooftop-to-mast line, and the OpenStreetMap tower
+  overlay (with a live count / status line).
 
 Filtering happens in two stages: the site is first built from all of its towers (so the inferred host
 and tenants stay stable), then filters are applied per tower and per sector.
@@ -212,9 +232,10 @@ seconds, milliseconds and ISO strings.
 │   │   └── operatorGlyphs.ts
 │   ├── types/telecom.ts
 │   ├── utils/
-│   │   ├── scanArea.ts         # fixed 1.5 km scan box, credits, zoom guard
+│   │   ├── scanArea.ts         # fixed 1.5 km scan box, zoom guard
 │   │   ├── scanCache.ts        # localStorage cache of completed scans
-│   │   ├── opencellid.ts       # Area API client, parsing, bounded scan
+│   │   ├── osmTowers.ts        # Overpass client + grid cache for OSM masts
+│   │   ├── opencellid.ts       # Area API client, pre-count, per-cell billing
 │   │   ├── towerAggregator.ts  # record → physical tower + sectors
 │   │   ├── towerSites.ts       # site clustering and operator grouping
 │   │   ├── towerCompanies.ts   # host/tenant inference
@@ -270,8 +291,15 @@ Notes:
 - **Site host inference is heuristic.** It uses the operator mix reported at the site (excluding
   retired brands) and never claims to confirm ownership. Real tenancy can differ.
 - **Free-space path loss** is an ideal-air estimate; buildings, foliage and antenna height add loss.
-- **Credit estimates are local.** The header meter approximates usage from scans in this browser and
-  resets daily; it is not an OpenCelliD account balance.
+- **Credit meter is local.** Pre-counts and per-cell fetches are tracked exactly in this browser and
+  reset daily, but the meter is not an OpenCelliD account balance.
+- **OpenCelliD data freshness is community-driven.** Coverage varies widely by country and radio
+  technology; Indian 5G NR observations, for example, are currently sparse to non-existent. Contributing
+  drive tests (e.g. the Tower Collector app, which uploads to OpenCelliD) is the only way to make the
+  data fresher — no other free source publishes per-cell area data.
+- **OSM overlay is sparse and rate-limited.** OpenStreetMap maps communication masts unevenly (very
+  few in India), and the public Overpass instances throttle heavy use. The app caches results for 7
+  days and fails quietly rather than hammering the API.
 - **Cached scans are local too.** Saved scans live only in that browser's `localStorage`, are not
   synced between devices, and can become outdated as OpenCelliD changes. Clear site data to force a
   fresh scan.

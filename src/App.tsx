@@ -23,7 +23,16 @@ import type {
   TowerFilters,
   TowerSite,
 } from './types/telecom';
-import { ScanError, scanOpenCellIdArea, type ScanProgress } from './utils/opencellid';
+import {
+  countCellsInArea,
+  CREDITS_PER_CELL,
+  MAX_SCAN_CELLS,
+  ScanError,
+  scanOpenCellIdArea,
+  SIZE_CHECK_CREDITS,
+  type ScanProgress,
+} from './utils/opencellid';
+import { fetchOsmTowersForBox, type OsmTower } from './utils/osmTowers';
 import { describeScanArea, SCAN_BOX_SIDE_M } from './utils/scanArea';
 import {
   findCachedScan,
@@ -64,6 +73,7 @@ function defaultFilters(): TowerFilters {
     activeWindowDays: 365,
     showHistorical: false,
     showLikelyStale: false,
+    showOsmTowers: true,
   };
 }
 
@@ -168,6 +178,9 @@ export default function App() {
   const [creditsUsed, setCreditsUsed] = useState(loadCreditsUsed);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [homeMode, setHomeMode] = useState(false);
+  const [osmTowers, setOsmTowers] = useState<OsmTower[]>([]);
+  const [osmLoading, setOsmLoading] = useState(false);
+  const [osmError, setOsmError] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const [fitRequest, setFitRequest] = useState<FitRequest | null>(null);
@@ -233,6 +246,38 @@ export default function App() {
 
   const scanArea = useMemo(() => describeScanArea(viewport), [viewport]);
   const activeCachedScan = useMemo(() => getActiveCachedScan(scanCache), [scanCache]);
+
+  // Fetch OSM-mapped towers for the current scan box while the overlay is on.
+  // The debounce coalesces pan/zoom settles; the grid cache in localStorage
+  // keeps repeated Overpass requests away from the rate-limited public API.
+  useEffect(() => {
+    if (!filters.showOsmTowers) return;
+    const box = scanArea.box;
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setOsmLoading(true);
+      try {
+        const towers = await fetchOsmTowersForBox(box, controller.signal);
+        if (!cancelled) {
+          setOsmTowers(towers);
+          setOsmError(false);
+        }
+      } catch (error) {
+        if (cancelled || (error instanceof DOMException && error.name === 'AbortError')) return;
+        // Overpass is shared and rate-limited: fail quietly and retry on the
+        // next box change instead of spamming toasts.
+        setOsmError(true);
+      } finally {
+        if (!cancelled) setOsmLoading(false);
+      }
+    }, 1_200);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [filters.showOsmTowers, scanArea.box]);
 
   const towers = useMemo(() => aggregateTowers(records), [records]);
   // Group the full tower set first so a site's inferred host and tenant list
@@ -357,14 +402,61 @@ export default function App() {
     const controller = new AbortController();
     scanAbortRef.current = controller;
     setScanning(true);
-    setScanProgress(null);
+    setScanProgress({ completed: 0, records: 0, counting: true });
     setScanNotice(null);
     try {
-      const result = await scanOpenCellIdArea(viewportRef.current, apiKey, controller.signal, setScanProgress);
-      if (result.estimatedCredits > 0) {
-        setCreditsUsed((used) => used + result.estimatedCredits);
+      // 1) Pre-count the box with getInAreaSize (flat 2 credits). This shows
+      //    the exact price before spending anything and lets an empty box be
+      //    skipped entirely — OpenCelliD bills 1 credit per returned cell.
+      const cellCount = await countCellsInArea(viewportRef.current, apiKey, controller.signal);
+      setCreditsUsed((used) => used + SIZE_CHECK_CREDITS);
+      setScanProgress({ completed: 0, records: 0 });
+
+      if (cellCount === 0) {
+        setRecords([]);
+        setSelectedSiteId(null);
+        setSelectedOperatorKey(null);
+        const entry: NewCachedScan = {
+          box: area.box,
+          fetchedAt: Date.now(),
+          records: [],
+          sections: 1,
+          emptySections: 1,
+          requests: 1,
+        };
+        setScanCache((current) => upsertCachedScan(current, entry));
+        setDatasetLabel('Saved scan · no cells');
+        setScanNotice('No community cells · counter found 0');
+        setScanBoxRequest({ box: area.box, seq: nextRequest() });
+        notify(
+          'info',
+          'No cells in this scan box',
+          `OpenCelliD's counter found 0 cells in the ${SCAN_BOX_LABEL} box, so the scan was skipped — only the ${SIZE_CHECK_CREDITS}-credit count was used. Saved, so re-scanning this area stays free.`,
+        );
+        return;
       }
-      const creditNote = `~${result.estimatedCredits} estimated credits`;
+
+      const expectedCredits = Math.min(cellCount, MAX_SCAN_CELLS) * CREDITS_PER_CELL;
+      const creditsLeftToday = DAILY_CREDIT_ALLOWANCE - (creditsUsed + SIZE_CHECK_CREDITS);
+      if (expectedCredits > creditsLeftToday) {
+        notify(
+          'warning',
+          'Not enough credits today',
+          `This box has ${cellCount.toLocaleString()} cells (~${expectedCredits} credits to fetch), but today's local estimate has only ~${Math.max(0, creditsLeftToday).toLocaleString()} credits left. Wait for the daily reset or try a sparser area.`,
+        );
+        return;
+      }
+
+      // 2) Fetch the cell rows (1 credit per returned cell, capped per scan).
+      const result = await scanOpenCellIdArea(viewportRef.current, apiKey, controller.signal, setScanProgress);
+      if (result.creditsBilled > 0) {
+        setCreditsUsed((used) => used + result.creditsBilled);
+      }
+      const creditNote = `~${result.creditsBilled} credits billed`;
+      const countNote =
+        cellCount > MAX_SCAN_CELLS
+          ? `box has ${cellCount.toLocaleString()} cells · fetched first ${MAX_SCAN_CELLS}`
+          : `${cellCount.toLocaleString()} cell${cellCount === 1 ? '' : 's'} in box`;
       const partialNote = result.partial ? ' · partial (not saved)' : '';
 
       if (result.records.length === 0) {
@@ -389,8 +481,8 @@ export default function App() {
         setScanBoxRequest({ box: result.scanBox, seq: nextRequest() });
         const detail =
           result.rawCells > 0
-            ? `OpenCelliD returned ${result.rawCells.toLocaleString()} cells, but none had usable identifiers. This looks like a parsing issue, not an empty area.`
-            : `${result.requests} request(s) in the ${SCAN_BOX_LABEL} scan box returned zero cells (${creditNote}). OpenCelliD coverage varies by country and operator.${
+            ? `OpenCelliD counted ${cellCount} cells but returned ${result.rawCells.toLocaleString()} rows without usable identifiers. This looks like a parsing issue, not an empty area.`
+            : `OpenCelliD counted ${cellCount.toLocaleString()} cells, but the fetch returned zero usable rows (${creditNote}).${
                 result.partial ? '' : ' Saved so re-scanning this area will not spend credits again.'
               }`;
         setScanNotice(
@@ -428,7 +520,7 @@ export default function App() {
       notify(
         'success',
         `Scanned ${result.records.length.toLocaleString()} cell records`,
-        `Merged into ${merged.length} physical towers in the ${SCAN_BOX_LABEL} box · ${creditNote}${
+        `Merged into ${merged.length} physical towers · ${countNote} · ${creditNote}${
           result.partial ? partialNote : ' · saved in this browser'
         }.`,
       );
@@ -447,7 +539,7 @@ export default function App() {
       setScanProgress(null);
       scanAbortRef.current = null;
     }
-  }, [activateCachedScan, apiKey, nextRequest, notify, scanCache]);
+  }, [activateCachedScan, apiKey, creditsUsed, nextRequest, notify, scanCache]);
 
   const handleLocate = useCallback(
     (source: 'header' | 'prompt' | 'suggestion' = 'header') => {
@@ -592,6 +684,7 @@ export default function App() {
           hiddenHistoricalCount={hiddenHistoricalCount}
           hiddenStaleBandCount={hiddenStaleBandCount}
           filters={filters}
+          osmInfo={{ loading: osmLoading, error: osmError, count: osmTowers.length }}
           open={sidebarOpen}
           onChange={setFilters}
           onClose={() => setSidebarOpen(false)}
@@ -617,6 +710,7 @@ export default function App() {
             showHomeLine={filters.showHomeLine}
             homeMode={homeMode}
             scanArea={scanArea}
+            osmTowers={filters.showOsmTowers ? osmTowers : []}
             initialCenter={initialCenter}
             standardCenter={standardCenter}
             focusRequest={focusRequest}
@@ -701,9 +795,11 @@ export default function App() {
               className={`absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] ${bottomPillPosition} z-[950] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-panel/85 px-4 py-2 text-[11px] text-accent-text shadow-lg backdrop-blur-md animate-fade-up`}
             >
               <Radar size={14} className="animate-pulse" />
-              {scanProgress && scanProgress.completed > 1
-                ? `Scanning section ${scanProgress.completed} · ${scanProgress.records} cells found…`
-                : `Querying OpenCelliD · ${SCAN_BOX_LABEL} scan box…`}
+              {scanProgress?.counting
+                ? 'Counting cells in the scan box…'
+                : scanProgress && scanProgress.completed > 1
+                  ? `Scanning section ${scanProgress.completed} · ${scanProgress.records} cells found…`
+                  : `Querying OpenCelliD · ${SCAN_BOX_LABEL} scan box…`}
             </div>
           ) : scanArea.ready ? (
             <div
@@ -712,7 +808,7 @@ export default function App() {
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
               <span className="font-semibold text-primary">Scan box ready</span>
               <span className="hidden text-tertiary sm:inline">
-                · {SCAN_BOX_LABEL} · from ~{scanArea.estimatedCredits} credits
+                · {SCAN_BOX_LABEL} · 1 credit per cell
               </span>
             </div>
           ) : (

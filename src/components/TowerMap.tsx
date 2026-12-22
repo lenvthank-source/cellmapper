@@ -21,6 +21,7 @@ import {
   wedgesOverlap,
   type Wedge,
 } from '../utils/geoMath';
+import { type OsmTower } from '../utils/osmTowers';
 import type { ScanArea } from '../utils/scanArea';
 import { describeTowerStatus } from '../utils/towerStatus';
 
@@ -53,6 +54,8 @@ interface TowerMapProps {
   homeMode: boolean;
   /** Scan box at the current map centre; drawn amber (blocked) or green (ready). */
   scanArea: ScanArea;
+  /** OpenStreetMap-mapped communication towers (Overpass overlay). */
+  osmTowers: OsmTower[];
   initialCenter: [number, number];
   standardCenter: [number, number];
   focusRequest: FocusRequest | null;
@@ -226,6 +229,28 @@ function homeIcon(): L.DivIcon {
   });
 }
 
+/** Small dashed slate badge for OpenStreetMap-mapped masts (not operator pins). */
+const OSM_TOWER_GLYPH =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9"/><path d="M7.5 21h9"/><path d="M12 9 8.5 21M12 9l3.5 12"/><path d="M8.8 6.3a4.5 4.5 0 0 1 6.4 0"/><path d="M6.2 3.8a8 8 0 0 1 11.6 0"/></svg>';
+
+function osmTowerIcon(): L.DivIcon {
+  return L.divIcon({
+    className: 'osm-tower-marker-anchor',
+    html: `<div class="osm-tower">${OSM_TOWER_GLYPH}</div>`,
+    iconSize: [1, 1],
+    iconAnchor: [0, 0],
+  });
+}
+
+function osmTowerTooltip(tower: OsmTower): string {
+  const parts = [`<strong>OSM mapped ${escapeHtml(tower.kind.toLowerCase())}</strong>`];
+  if (tower.operator) parts.push(`Operator: ${escapeHtml(tower.operator)}`);
+  if (tower.name) parts.push(escapeHtml(tower.name));
+  if (tower.mobilePhone) parts.push(`Mobile phone: ${escapeHtml(tower.mobilePhone)}`);
+  parts.push('© OpenStreetMap contributors');
+  return parts.join('<br/>');
+}
+
 /** Hover card for one direction; multiple bands on the same azimuth are listed together. */
 function sectorTooltip(tower: PhysicalTower, sectors: Sector[]): string {
   const first = sectors[0];
@@ -254,6 +279,7 @@ export function TowerMap({
   showHomeLine,
   homeMode,
   scanArea,
+  osmTowers,
   initialCenter,
   standardCenter,
   focusRequest,
@@ -268,6 +294,7 @@ export function TowerMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const scanBoxLayerRef = useRef<L.LayerGroup | null>(null);
+  const osmLayerRef = useRef<L.LayerGroup | null>(null);
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
   const coneLayerRef = useRef<L.LayerGroup | null>(null);
   const homeLayerRef = useRef<L.LayerGroup | null>(null);
@@ -301,6 +328,7 @@ export function TowerMap({
 
     // Draw the scan box under markers so masts and cones stay readable.
     scanBoxLayerRef.current = L.layerGroup().addTo(map);
+    osmLayerRef.current = L.layerGroup().addTo(map);
     markerLayerRef.current = L.layerGroup().addTo(map);
     coneLayerRef.current = L.layerGroup().addTo(map);
     lineLayerRef.current = L.layerGroup().addTo(map);
@@ -397,6 +425,26 @@ export function TowerMap({
     );
     rectangle.addTo(layer);
   }, [scanArea]);
+
+  /* OpenStreetMap-mapped communication towers (separate slate badges). */
+  useEffect(() => {
+    const layer = osmLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    for (const tower of osmTowers) {
+      const marker = L.marker([tower.lat, tower.lon], {
+        icon: osmTowerIcon(),
+        zIndexOffset: -300,
+        keyboard: false,
+      });
+      marker.bindTooltip(osmTowerTooltip(tower), {
+        direction: 'top',
+        className: 'tower-tooltip osm-tooltip',
+        opacity: 1,
+      });
+      marker.addTo(layer);
+    }
+  }, [osmTowers]);
 
   /* Fit the view to the scan box when explicitly requested (scan / zoom helper). */
   useEffect(() => {

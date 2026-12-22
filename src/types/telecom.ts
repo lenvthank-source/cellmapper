@@ -226,6 +226,8 @@ export interface TowerFilters {
   showHistorical: boolean;
   /** Reveal undated rows that use retired radio technology for their operator. */
   showLikelyStale: boolean;
+  /** Show OpenStreetMap-mapped communication towers (Overpass overlay). */
+  showOsmTowers: boolean;
 }
 
 export type ToastKind = 'success' | 'error' | 'info' | 'warning';
