@@ -1,106 +1,264 @@
-# CellScope RF — Cellular Tower & Spectrum Explorer
+<div align="center">
 
-Single-page React + TypeScript + Tailwind + Leaflet application for mapping nearby cellular towers,
-merging multi-sector radio records into physical masts, and decoding telecom identifiers.
+# CellScope RF
 
-## Run locally
+**Map cellular towers, decode 4G/5G radio identifiers, and explore spectrum coverage from your browser.**
+
+[![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Leaflet](https://img.shields.io/badge/Leaflet-1.9-199900?style=flat-square&logo=leaflet&logoColor=white)](https://leafletjs.com/)
+[![Static Site](https://img.shields.io/badge/deploy-static%20site-10B981?style=flat-square&logo=netlify&logoColor=white)](#deploying)
+
+</div>
+
+CellScope RF is a static single-page app for exploring cellular infrastructure. It scans live
+[OpenCelliD](https://opencellid.org/) data around the current map view, merges raw cell rows into physical
+towers, and turns 3GPP identifiers into readable operators, bands, channels, sectors and estimated site
+hosts.
+
+There is **no backend and no database** — everything runs in the browser and deploys to any static host.
+
+## Contents
+
+- [Highlights](#highlights)
+- [Quick start](#quick-start)
+- [Using the app](#using-the-app)
+- [How it works](#how-it-works)
+- [Project structure](#project-structure)
+- [Deploying](#deploying)
+- [Accuracy and limitations](#accuracy-and-limitations)
+- [Scripts](#scripts)
+- [Attribution](#attribution)
+
+## Highlights
+
+- **Live OpenCelliD scan** — queries `GET /cell/getInArea` for a focused box (up to ~1.9 km × 1.9 km,
+  ~3.6 km²) at the map centre, up to 50 cells per request and 150 per section. Rejected boxes are
+  subdivided automatically, and scans stop at a hard cap of 12 requests / 180 estimated credits to
+  protect the daily allowance.
+- **Telecom dictionary** — maps public Indian MCC/MNC assignments (213 across MCC 404 and 405) plus
+  selected global pairs to real operators, circles and brand colours. Retired brands such as Aircel,
+  Uninor, Tata Docomo, Idea, Vodafone, Loop, S Tel and Reliance Communications keep their real names
+  instead of showing as "Other".
+- **Radio decoder** — converts EARFCN / NRARFCN to LTE and NR bands using 3GPP TS 36.101 / 38.104,
+  extracts eNB (28-bit ECI) and gNB (36-bit NCI, 22–28-bit gNB lengths), labels radio technology and
+  fills missing sectors with the standard 3-sector azimuth layout (20° / 140° / 260°).
+- **Tower aggregation** — groups records by MCC + MNC + TAC/LAC, shared eNB/gNB identity or 250 m
+  proximity, uses a sample-weighted centroid and de-duplicates sectors by sector ID + radio + band.
+- **Shared masts, one operator at a time** — towers within 75 m form one physical site. Zoomed out, a
+  shared mast is a count circle; at zoom 15+ it expands to a slim rail of circular operator logos. Each
+  logo is its own button: hover/focus for the operator name, click to inspect only that operator's
+  cells, and click again to close. Multiple eNB/gNB identities of one brand combine into one view.
+- **Estimated tower host & tenants** — the inspector names the likely passive-infrastructure host
+  (for example **Indus Towers**) with a confidence level, tenant chips and a clear **Estimated** badge.
+  OpenCelliD does not publish ownership, so this is always shown as an inference, never a fact.
+- **History & likely-stale filtering** — retired PLMNs and dated rows outside the 6-month / 1-year
+  window are hidden behind **Show historical towers**. Undated rows using retired technology or
+  implausible bands (Jio 2G/3G, Airtel/Vi 3G, non-Jio bands for Jio) are dropped per sector behind
+  **Show likely-stale bands**. Plausible undated towers stay visible and are labelled **Undated**.
+- **Sector cones** — transparent 120° wedges are drawn only for the selected or hovered mast. Bands
+  sharing an azimuth merge into one cone, and hovering a wedge lists its bands and frequencies.
+- **Rooftop tools** — set a rooftop pin from the header, the map toolbar or a right-click; the
+  inspector shows distance, compass bearing, carrier frequency and free-space path loss to the selected
+  mast.
+- **Light & AMOLED dark themes** — starts in a clean light theme; the header toggle switches to a
+  pitch-black AMOLED theme with inverted OSM tiles. The choice persists in `localStorage`.
+- **Responsive layout** — collapsible filters/legend sidebar, slide-over inspector on small screens,
+  and an optional mobile overlay for the sidebar.
+
+## Quick start
+
+**Requirements:** Node.js 18+ (20 LTS recommended) and npm.
 
 ```bash
+git clone https://github.com/lenvthank-source/cellmapper.git
+cd cellmapper
 npm install
 npm run dev
 ```
 
-Open the URL printed by Vite (default `http://localhost:5173`). The app starts with an empty map
-(no towers loaded) on the light theme. Paste an OpenCelliD API key in the top bar and press
-**Scan Area** to load live cells around the current map view.
+Open the URL printed by Vite (default `http://localhost:5173`).
 
-## Features
+The app opens with an **empty map on the light theme**. To load towers:
 
-- **OpenCelliD live scan** using `GET /cell/getInArea` (the Area API; the single-cell Geolocation API is
-  not used). API keys are kept in `localStorage`. A scan automatically focuses on a **~2 km box at the
-  map centre** and paginates up to 150 cells: OpenCelliD allows 4 km² and 50 cells per request, but also
-  charges roughly 37 credits for a 3 km² request against a 1,000-credit/day allowance. Tiling a whole city
-  would exhaust the daily quota in one click, so pan/zoom and rescan to cover other spots. The UI shows the
-  focused area, estimated credits, and the current dataset state (empty vs OpenCelliD results).
-- **Telecom dictionary** mapping all 213 public Indian MCC/MNC assignments (87 on MCC 404, 126 on MCC 405)
-  plus selected global pairs to operators, circles and brand colours. Retired brands — Aircel, Uninor,
-  Tata Docomo, Idea, Vodafone, Loop, S Tel, Etisalat DB, Videocon and legacy Reliance Communications —
-  keep their real names so old cell IDs never fall back to "Other IN". Also decodes EARFCN/NRARFCN to
-  LTE/NR bands from 3GPP TS 36.101 / 38.104, extracts eNB (28-bit ECI) and gNB (36-bit NCI with 22–28 bit
-  gNB lengths), and infers 3-sector azimuths (20° / 140° / 260°).
-- **Tower aggregation** by MCC + MNC + TAC/LAC, shared eNB/gNB identity or 250 m Haversine proximity,
-  with a sample-weighted centroid and sector de-duplication by sector ID + radio + band.
-- **Distinct operator identity** — the four main Indian operators get their own colour (Jio blue, Airtel
-  red, Vi magenta, BSNL green) and their **original logo** inside each map pin and sidebar legend row.
-  Logos are served locally from `public/logos`; BSNL uses a transparent SVG with the white box, slogan
-  and overlapping grey disc removed. Unknown operators fall back to original abstract glyphs. Logos are
-  used for identification only and remain the trademarks of their respective owners.
-- **Shared masts with individually selectable operators** — towers reported within 75 m share one physical
-  site. Zoomed out, a shared mast collapses to a neutral count circle; clicking it zooms in. At zoom 15+
-  it becomes a slim horizontal rail of operator logos on a short stem to the site (about 38 px tall, so
-  it does not cover nearby map detail). Each circular logo is a separate button: hover or focus it for
-  the operator name, click **Jio** for Jio's cells or **Airtel** for Airtel's, and click the same logo
-  again to close the inspector. The inspector keeps the selected operator in focus and offers only a
-  compact "Operators on this mast" switcher, not a dump of every operator's history. Several eNB/gNB
-  identities of one brand on the same mast combine into a single logo button and inspector view.
-- **Tower host & tenants (estimated)** — the inspector shows the likely passive-infrastructure host
-  (for example **Indus Towers**) and its current tenants. OpenCelliD never publishes mast ownership, so
-  this is always an explicitly labelled estimate: Airtel + Vi tenancy points to Indus, single-tenant Jio
-  sites to Jio / Summit Digitel (Altius), single-tenant BSNL to operator-owned infrastructure, and
-  ambiguous mixes show "Host not identifiable" rather than guessing. Every host estimate carries an
-  "Estimated" badge, a confidence level and a caveat. Retired brands are excluded from the tenant list.
-- **Age, history & likely-stale filters** — choose "active within 6 months" or "1 year".
-  - Retired brands (Aircel, Uninor, Tata Docomo, legacy Reliance, Idea, Vodafone, etc.) are detected from
-    the cell's MCC/MNC identifier and hidden unless **Show historical towers** is on.
-  - Dated rows older than the window are hidden behind the same toggle.
-  - The OpenCelliD JSON API does **not** include `created`/`updated` timestamps (only the CSV dumps do).
-    The parser accepts Unix seconds/milliseconds or ISO strings whenever a response provides them, but
-    live API rows are normally **undated**. Undated rows using retired tech — Jio 2G/3G, Airtel/Vi 3G, or
-    LTE/NR bands Jio does not hold in India — are hidden per band as **likely stale** unless "Show
-    likely-stale bands" is enabled. Plausible undated rows stay visible, marked **Undated** in the
-    inspector rather than pretending to be confirmed Active. Hidden towers/bands are counted in the
-    sidebar.
-- **Map UI** with logo markers, sector counts, rooftop pin (right-click or "Set Home Pin"), dashed
-  distance/bearing line and a slide-over inspector showing merged sectors, RSRP/SINR, distance, compass
-  bearing and free-space path loss. Selecting an operator focuses it: all other sites fade to 30% and
-  the inspector opens; clicking the same operator again clears focus and closes the inspector.
-- **Hoverable sector cones** — 120° wedges are drawn only for the selected/hovered mast (toggle in the
-  sidebar) to avoid covering the map with every sector at once. Hovering a wedge shows that direction's
-  band(s) and frequency. Bands sharing one azimuth are merged into a single wedge, so Jio's n78/n28/B40
-  layers no longer stack into near-black blue; remaining overlaps use light, transparent fills.
-- **Light & dark themes** — toggle in the header. Dark mode is a pitch-black AMOLED theme (pure `#000`
-  surfaces, inverted OSM tiles); light mode uses white panels on a slate background. The app starts
-  on the light theme; a toggle in the header switches to dark, and the choice is saved in `localStorage`.
-- **Collapsible sidebar** — the filters & legend panel toggles from the header on any screen size, and the
-  map reclaims the space when it is collapsed. On phones it slides in as an overlay.
-- **Credit meter** — the header shows an estimated credits-left counter for the day. OpenCelliD does not
-  expose a balance endpoint, so this is a local estimate (≈47 credits per focused scan) that resets daily.
+1. Get a free API key from [OpenCelliD](https://opencellid.org/).
+2. Paste it into the **OpenCelliD API key** field in the header.
+3. Press **Scan Area** (the satellite button).
 
-## Useful scripts
+Your key is saved only in this browser's `localStorage`. The app has no server and never receives it.
 
-```bash
-npm run build      # type-check + production bundle
-npm run typecheck  # type-check only
-npm run preview    # serve the production build
+## Using the app
+
+### Scanning
+
+- A scan covers a focused box at the map centre (~47 estimated credits for a full 3.6 km² box at
+  OpenCelliD's 13 credits/km² rate). Pan or zoom the map and scan again to cover other spots.
+- The header credit meter is a **local estimate** based on scans made in this browser; OpenCelliD does
+  not expose a balance endpoint.
+- Cells without dates are normal from the JSON API. They still appear when their technology and band
+  are plausible for the operator.
+
+### Reading the map
+
+- Each circle pin is a physical mast with an operator logo and sector count.
+- A circle with a number is a shared mast with several operators. Click it to zoom in and expand the
+  logo rail, or zoom in manually to see the individual operator buttons.
+- Selecting an operator keeps that mast in focus, fades other sites to 30% and opens the inspector.
+  Clicking the same operator again clears the selection.
+- Selecting a tower draws its sector cones. Hovering a wedge shows direction, bands, frequency and
+  whether the azimuth was measured or estimated.
+
+### Filters & legend
+
+The sidebar controls:
+
+- **Time window** — active within 6 months or 1 year.
+- **Show historical towers** — reveals retired PLMNs and dated rows outside the window.
+- **Show likely-stale bands** — reveals undated sectors that look incompatible with the operator's
+  current network.
+- **Operators, radios and bands** — filter what is displayed; each row shows how many towers or cells
+  are affected.
+- **Map overlays** — toggle sector cones and the dashed rooftop-to-mast line.
+
+Filtering happens in two stages: the site is first built from all of its towers (so the inferred host
+and tenants stay stable), then filters are applied per tower and per sector.
+
+## How it works
+
+```
+OpenCelliD /cell/getInArea
+        │
+        ▼
+src/utils/opencellid.ts      parse rows, decode EARFCN/NRARFCN, timestamps
+        │
+        ▼
+src/utils/towerAggregator.ts  merge rows into physical towers + sectors
+        │
+        ▼
+src/utils/towerSites.ts       cluster towers within 75 m into sites
+        │                     attach inferred host + operator groups
+        ▼
+src/utils/towerCompanies.ts   host inference (Indus Towers, Jio/Altius, BSNL, …)
+        │
+        ▼
+src/App.tsx                   apply filters, project sites to visible towers
+        │
+        ├──▶ TowerMap.tsx      Leaflet markers, shared-mast rail, cones, home pin
+        └──▶ TowerInspector   operator switcher, host card, sectors, line of sight
 ```
 
-## Notes
+### Tower status
 
-- Azimuths are inferred from the standard 3-sector layout (20° / 140° / 260°); inferred values are
-  labelled "Estimated (3-Sector Standard)" in the inspector and sector tooltips.
-- Free-space path loss is an ideal-air estimate; real links add clutter, foliage and antenna-height loss.
-- Be mindful of OpenCelliD's daily credit quota — a single scan is capped at ~180 estimated credits, 12
-  requests, and 3 pages. If the dashboard shows 0 Geolocation API requests, that is expected: this app only
-  calls the Area API.
-- The map starts empty at Dwarka Sector 28, New Delhi — there is no bundled demo dataset and no
-  reset-demo button. Enter your OpenCelliD key and press **Scan Area** (or pan/zoom and rescan) to load
-  towers; the badge next to the map tools shows whether towers are loaded or a scan found no cells.
-- **Timestamps**: OpenCelliD's `getInArea` JSON currently returns no `created`/`updated` fields. The CSV
-  dumps do, in Unix seconds, and the parser handles those (or ISO strings) if you feed rows that contain
-  them. Without a date, status is "Undated" unless the technology/band is implausible for that operator.
-- **Tower-host inference** is heuristic, not authoritative. It uses only the operator mix reported by
-  cells at the site (after excluding retired brands) and never claims to confirm ownership. Real-world
-  tenancy can differ (rooftop sites, operator-owned builds, circle-level exceptions).
-- Coverage varies: OpenCelliD is a community-contributed dataset, not a complete tower inventory. An
-  empty result does not mean there is no mobile service. Fatal API errors (invalid key, 429 quota, CORS,
-  invalid payload) are now shown instead of being misreported as "No cells in this view".
+| Status | Rule |
+| --- | --- |
+| **Active** | Dated row inside the selected 6-month / 1-year window. |
+| **Undated** | No timestamp from the API, but radio and band are plausible for the operator. |
+| **Likely stale** | Undated sector using retired tech or a band the operator does not hold; hidden per sector unless enabled. |
+| **Historical** | Retired PLMN/brand, or dated row outside the active window; hidden unless enabled. |
+
+When a timestamp is present, the newest of `updated` and `created` is used. The parser accepts Unix
+seconds, milliseconds and ISO strings.
+
+## Project structure
+
+```text
+.
+├── index.html
+├── public/
+│   └── logos/                  # local operator logos (Jio, Airtel, Vi, BSNL)
+├── src/
+│   ├── App.tsx                 # app shell, scan flow, filtering and selection
+│   ├── components/
+│   │   ├── Header.tsx          # branding, API key input, credits, scan, theme
+│   │   ├── Sidebar.tsx         # filters, status toggles, operator legend
+│   │   ├── TowerMap.tsx        # Leaflet map, markers, shared-mast rail, cones
+│   │   ├── TowerInspector.tsx  # operator view, host card, sectors, rooftop tools
+│   │   ├── OperatorLogo.tsx
+│   │   ├── OperatorGlyph.tsx
+│   │   └── Toasts.tsx
+│   ├── data/
+│   │   ├── telecomDictionary.ts # MCC/MNC registry, bands, plausibility rules
+│   │   ├── operatorLogos.ts
+│   │   └── operatorGlyphs.ts
+│   ├── types/telecom.ts
+│   ├── utils/
+│   │   ├── opencellid.ts       # Area API client, parsing, focused scan
+│   │   ├── towerAggregator.ts  # record → physical tower + sectors
+│   │   ├── towerSites.ts       # site clustering and operator grouping
+│   │   ├── towerCompanies.ts   # host/tenant inference
+│   │   ├── towerStatus.ts      # status + reason classification
+│   │   └── geoMath.ts          # distances, bearings, wedges, FSPL
+│   ├── index.css               # theme tokens, markers, shared-mast rail
+│   └── main.tsx
+├── package.json
+├── tailwind.config.js
+├── vite.config.ts
+└── tsconfig.json
+```
+
+## Deploying
+
+The production build is a set of static files. No server runtime is required.
+
+```bash
+npm run build     # type-check + bundle into dist/
+npm run preview   # verify the production build locally
+```
+
+Upload the **`dist/`** folder to any static host:
+
+| Host | Setup |
+| --- | --- |
+| **Netlify** | Drag `dist/` into [Netlify Drop](https://app.netlify.com/drop), or connect the repo with build command `npm run build` and publish directory `dist`. |
+| **Vercel** | Import the repo; Vite is detected automatically (build `npm run build`, output `dist`). |
+| **Cloudflare Pages** | Connect the repo; build command `npm run build`, output directory `dist`. |
+| **GitHub Pages** | Build with an Actions workflow and deploy `dist`. For a project page served at `/<repo>/`, set `base: '/<repo>/'` in `vite.config.ts`. |
+| **Firebase Hosting** | Set the public directory to `dist` and deploy. |
+
+Notes:
+
+- The app uses a single route, so no SPA history fallback is required.
+- Serve it over HTTP(S); opening `dist/index.html` via `file://` will not work.
+- Geolocation (“Use my location”) requires HTTPS, which the hosts above provide automatically.
+- OpenCelliD sends `Access-Control-Allow-Origin: *`, so browser-side scans work from a static host.
+- There is no API-key proxy. Each visitor supplies their own key in the header; do not embed a private
+  key in the frontend bundle.
+- OpenStreetMap's public tile server is fine for personal/low-traffic use. For a public or high-traffic
+  deployment, switch to a commercial tile provider (MapTiler, Stadia Maps, Thunderforest, etc.).
+
+## Accuracy and limitations
+
+- **Coverage is not complete.** OpenCelliD is community-contributed; an empty scan does not mean there
+  is no mobile service in the area.
+- **Timestamps are usually missing.** OpenCelliD's `getInArea` JSON does not include `created` or
+  `updated` fields. Undated rows are shown as **Undated**, and likely-stale detection relies on
+  technology/band plausibility rather than age.
+- **Azimuths are often estimates.** Only GPS-tagged field measurements supply a measured azimuth;
+  otherwise the standard 3-sector layout is shown and labelled as estimated.
+- **Site host inference is heuristic.** It uses the operator mix reported at the site (excluding
+  retired brands) and never claims to confirm ownership. Real tenancy can differ.
+- **Free-space path loss** is an ideal-air estimate; buildings, foliage and antenna height add loss.
+- **Credit estimates are local.** The header meter approximates usage from scans in this browser and
+  resets daily; it is not an OpenCelliD account balance.
+- **Some cells are ambiguous.** Unmapped MCC/MNC pairs fall back to an "Unmapped" operator label, and
+  raw cells missing usable identifiers are skipped.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the Vite dev server with HMR. |
+| `npm run build` | Run `tsc --noEmit` and bundle the app into `dist/`. |
+| `npm run preview` | Serve the production build locally. |
+| `npm run typecheck` | Run TypeScript in check-only mode. |
+
+## Attribution
+
+- Cell data: [OpenCelliD](https://opencellid.org/) (Open Database License).
+- Map tiles: [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+- Radio band specifications: 3GPP TS 36.101 (LTE) and TS 38.104 (NR).
+- Operator names, colours and logos belong to their respective owners and are used here only to identify
+  the operator a tower record refers to. This project is not affiliated with or endorsed by any operator,
+  tower company, OpenCelliD or OpenStreetMap.
