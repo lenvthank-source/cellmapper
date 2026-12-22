@@ -1,15 +1,11 @@
 import { parseRadio } from '../data/telecomDictionary';
 import type { CellRecord, MapViewport } from '../types/telecom';
 import { sanitizeBounds } from './geoMath';
+import { describeScanArea, estimateCredits, SCAN_BOX_SIDE_M } from './scanArea';
 
 const API_ENDPOINT = 'https://opencellid.org/cell/getInArea';
 const REQUEST_TIMEOUT_MS = 25_000;
 
-/** OpenCelliD allows 4,000,000 m² per BBOX, but bills credits by area. */
-const MAX_SCAN_BOX_SIDE_M = 1_900; // ~3.6 km² — focused and safely under the 4 km² cap
-const METRES_PER_DEG_LAT = 110_574;
-/** Observed dashboard rate: ~37 credits for a ~2.9 km² request. */
-const CREDITS_PER_KM2 = 13;
 const MAX_CREDITS_PER_SCAN = 180;
 const MAX_REQUESTS_PER_SCAN = 12;
 
@@ -36,6 +32,8 @@ export interface ScanProgress {
 
 export interface ScanResult {
   records: CellRecord[];
+  /** Exact 1.5 km × 1.5 km box that was scanned. */
+  scanBox: MapViewport;
   /** Number of successfully scanned BBOX sections (normally 1). */
   sections: number;
   /** Number of successful sections that returned zero cells. */
@@ -46,10 +44,7 @@ export interface ScanResult {
   rawCells: number;
   /** Conservative estimate of credits used by this scan. */
   estimatedCredits: number;
-  /** True when only a small box at the map centre was scanned. */
-  focused: boolean;
-  /** Fraction of the requested viewport actually covered (0–1). */
-  coverage: number;
+  /** True when at least one part of the scan box could not be fetched. */
   partial: boolean;
   warnings: string[];
 }
@@ -121,22 +116,8 @@ function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
 
-function metresPerDegreeLon(latitude: number): number {
-  return Math.max(111_320 * Math.cos((latitude * Math.PI) / 180), 1_000);
-}
-
 function rounded(value: number): number {
   return Math.round(value * 1e5) / 1e5;
-}
-
-function areaKm2(bounds: MapViewport): number {
-  const widthM = (bounds.east - bounds.west) * metresPerDegreeLon((bounds.south + bounds.north) / 2);
-  const heightM = (bounds.north - bounds.south) * METRES_PER_DEG_LAT;
-  return Math.max(0, widthM * heightM) / 1_000_000;
-}
-
-function estimateCredits(bounds: MapViewport): number {
-  return Math.max(1, Math.ceil(areaKm2(bounds) * CREDITS_PER_KM2));
 }
 
 interface AreaPage {
@@ -251,38 +232,6 @@ function splitBounds(bounds: MapViewport): MapViewport[] {
   return tiles;
 }
 
-/**
- * Scanning the whole viewport burns OpenCelliD credits very quickly (~37
- * credits per ~3 km² request). Instead, scan one focused box at the map
- * centre and let the user pan/zoom to scan another spot.
- */
-function initialSections(bounds: MapViewport): { sections: MapViewport[]; coverage: number } {
-  const normalized = bounds.west > bounds.east ? { ...bounds, east: 180 } : bounds;
-  const centerLat = (normalized.south + normalized.north) / 2;
-  const centerLon =
-    normalized.west > normalized.east
-      ? (normalized.west + 180) / 2
-      : (normalized.west + normalized.east) / 2;
-
-  const halfLat = Math.min(normalized.north - normalized.south, MAX_SCAN_BOX_SIDE_M / METRES_PER_DEG_LAT) / 2;
-  const halfLon =
-    Math.min(normalized.east - normalized.west, MAX_SCAN_BOX_SIDE_M / metresPerDegreeLon(centerLat)) / 2;
-
-  const section: MapViewport = {
-    south: rounded(Math.max(normalized.south, centerLat - halfLat)),
-    north: rounded(Math.min(normalized.north, centerLat + halfLat)),
-    west: rounded(Math.max(normalized.west, centerLon - halfLon)),
-    east: rounded(Math.min(normalized.east, centerLon + halfLon)),
-  };
-  if (section.north <= section.south || section.east <= section.west) {
-    return { sections: [normalized], coverage: 1 };
-  }
-
-  const viewportArea = areaKm2(normalized);
-  const coverage = viewportArea > 0 ? Math.min(1, areaKm2(section) / viewportArea) : 1;
-  return { sections: [section], coverage };
-}
-
 function deduplicate(records: CellRecord[]): CellRecord[] {
   const unique = new Map<string, CellRecord>();
   for (const record of records) {
@@ -312,8 +261,10 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
- * Scan a credit-conscious area around the map centre, paginating the result.
- * A rejected section is subdivided; every other failure is surfaced to the UI.
+ * Scan the fixed 1.5 km × 1.5 km box at the map centre, paginating the result.
+ * If the current view is too broad (whole city / country), the scan is refused
+ * before any request is sent. A rejected BBOX is subdivided; every other
+ * failure is surfaced to the UI.
  */
 export async function scanOpenCellIdArea(
   bounds: MapViewport,
@@ -323,19 +274,27 @@ export async function scanOpenCellIdArea(
 ): Promise<ScanResult> {
   const cleanBounds = sanitizeBounds(bounds);
   if (!cleanBounds) throw new ScanError('Invalid map bounds', 'Zoom in a little and try again.');
+
+  const scanArea = describeScanArea(cleanBounds);
+  if (!scanArea.ready) {
+    throw new ScanError(
+      'Choose a specific area',
+      `This view is too broad to scan. Zoom in until the scan box turns green (about ${
+        SCAN_BOX_SIDE_M / 1000
+      } km across). Whole cities or countries cannot be scanned in one request.`,
+    );
+  }
   if (!apiKey.trim()) throw new ScanError('API key required', 'Enter an OpenCelliD API key in the top bar to scan.');
 
-  const initial = initialSections(cleanBounds);
-  const queue = initial.sections.map((section) => ({ section, depth: 1 }));
+  const queue = [{ section: scanArea.box, depth: 1 }];
   const records: CellRecord[] = [];
   const warnings: string[] = [];
-  const focused = initial.coverage < 0.999;
   let sections = 0;
   let emptySections = 0;
   let rawCells = 0;
   let attempts = 0;
   let estimatedCredits = 0;
-  let partial = focused;
+  let partial = false;
 
   while (queue.length > 0) {
     if (externalSignal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -411,13 +370,12 @@ export async function scanOpenCellIdArea(
 
   return {
     records: deduplicate(records),
+    scanBox: scanArea.box,
     sections,
     emptySections,
     requests: attempts,
     rawCells,
     estimatedCredits,
-    focused,
-    coverage: initial.coverage,
     partial,
     warnings: [...new Set(warnings)],
   };

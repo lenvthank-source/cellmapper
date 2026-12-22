@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, MapPin, Radar } from 'lucide-react';
+import { AlertTriangle, Maximize2, MapPin, Radar, ZoomIn } from 'lucide-react';
 import { Header, type Theme } from './components/Header';
 import { InspectorHint, MapPinHint, TowerInspector } from './components/TowerInspector';
 import { Sidebar } from './components/Sidebar';
@@ -7,6 +7,7 @@ import { Toasts } from './components/Toasts';
 import {
   type FocusRequest,
   type FitRequest,
+  type ScanBoxRequest,
   TowerMap,
 } from './components/TowerMap';
 import { BAND_OPTIONS, PRIMARY_OPERATORS } from './data/telecomDictionary';
@@ -21,6 +22,18 @@ import type {
   TowerSite,
 } from './types/telecom';
 import { ScanError, scanOpenCellIdArea, type ScanProgress } from './utils/opencellid';
+import { describeScanArea, SCAN_BOX_SIDE_M } from './utils/scanArea';
+import {
+  findCachedScan,
+  getActiveCachedScan,
+  loadScanCache,
+  persistScanCache,
+  setActiveCachedScan,
+  upsertCachedScan,
+  type CachedScan,
+  type NewCachedScan,
+  type ScanCache,
+} from './utils/scanCache';
 import { aggregateTowers, projectTowerSectors } from './utils/towerAggregator';
 import { groupTowersIntoSites, projectSiteToTowers } from './utils/towerSites';
 import { getTowerStatus } from './utils/towerStatus';
@@ -93,6 +106,24 @@ function loadTheme(): Theme {
   return 'light';
 }
 
+const SCAN_BOX_LABEL = `${(SCAN_BOX_SIDE_M / 1000).toFixed(1)} × ${(SCAN_BOX_SIDE_M / 1000).toFixed(1)} km`;
+
+function cachedDatasetLabel(scan: CachedScan | null): string {
+  if (!scan) return 'No towers · scan an area';
+  return scan.records.length > 0
+    ? `Saved scan · ${scan.records.length.toLocaleString()} cells`
+    : 'Saved scan · no cells';
+}
+
+function formatSavedAt(timestamp: number): string {
+  return new Date(timestamp).toLocaleString([], {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 /** Local estimate of credits spent today; OpenCelliD has no balance endpoint. */
 function loadCreditsUsed(): number {
   try {
@@ -110,7 +141,13 @@ function loadCreditsUsed(): number {
 }
 
 export default function App() {
-  const [records, setRecords] = useState<CellRecord[]>([]);
+  const [restore] = useState(() => {
+    const cache = loadScanCache();
+    return { cache, active: getActiveCachedScan(cache) };
+  });
+  const initialActive = restore.active;
+  const [records, setRecords] = useState<CellRecord[]>(() => initialActive?.records ?? []);
+  const [scanCache, setScanCache] = useState<ScanCache>(restore.cache);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem(API_KEY_STORAGE) ?? '');
   const [viewport, setViewport] = useState<MapViewport>(DEFAULT_VIEWPORT);
   const [filters, setFilters] = useState<TowerFilters>(defaultFilters);
@@ -121,7 +158,7 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
-  const [datasetLabel, setDatasetLabel] = useState('No towers · scan an area');
+  const [datasetLabel, setDatasetLabel] = useState(() => cachedDatasetLabel(initialActive));
   const [locating, setLocating] = useState(false);
   const [creditsUsed, setCreditsUsed] = useState(loadCreditsUsed);
   const [theme, setTheme] = useState<Theme>(loadTheme);
@@ -129,11 +166,19 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const [fitRequest, setFitRequest] = useState<FitRequest | null>(null);
+  const [scanBoxRequest, setScanBoxRequest] = useState<ScanBoxRequest | null>(() =>
+    initialActive ? { box: initialActive.box, seq: 1 } : null,
+  );
+
+  const initialCenter = useMemo<[number, number]>(() => {
+    const box = initialActive?.box ?? DEFAULT_VIEWPORT;
+    return [(box.south + box.north) / 2, (box.west + box.east) / 2];
+  }, [initialActive]);
 
   const viewportRef = useRef(viewport);
   const scanAbortRef = useRef<AbortController | null>(null);
   const toastSeq = useRef(0);
-  const requestSeq = useRef(0);
+  const requestSeq = useRef(initialActive ? 1 : 0);
 
   const nextRequest = useCallback(() => {
     requestSeq.current += 1;
@@ -171,6 +216,13 @@ export default function App() {
     if (homePin) localStorage.setItem(HOME_STORAGE, JSON.stringify(homePin));
     else localStorage.removeItem(HOME_STORAGE);
   }, [homePin]);
+
+  useEffect(() => {
+    persistScanCache(scanCache);
+  }, [scanCache]);
+
+  const scanArea = useMemo(() => describeScanArea(viewport), [viewport]);
+  const activeCachedScan = useMemo(() => getActiveCachedScan(scanCache), [scanCache]);
 
   const towers = useMemo(() => aggregateTowers(records), [records]);
   // Group the full tower set first so a site's inferred host and tenant list
@@ -244,7 +296,49 @@ export default function App() {
     setViewport(next);
   }, []);
 
+  const activateCachedScan = useCallback(
+    (scan: CachedScan, announce: boolean) => {
+      setScanCache((current) => setActiveCachedScan(current, scan.id));
+      setRecords(scan.records);
+      setDatasetLabel(cachedDatasetLabel(scan));
+      setScanNotice(null);
+      setSelectedSiteId(null);
+      setSelectedOperatorKey(null);
+      setScanBoxRequest({ box: scan.box, seq: nextRequest() });
+      if (announce) {
+        notify(
+          'info',
+          'Loaded from browser storage',
+          `${
+            scan.records.length > 0
+              ? `${scan.records.length.toLocaleString()} saved cell records`
+              : 'This saved scan found no cells'
+          } · ${formatSavedAt(scan.fetchedAt)}. No OpenCelliD request or credits used.`,
+        );
+      }
+    },
+    [nextRequest, notify],
+  );
+
+  const handleZoomToScanBox = useCallback(() => {
+    setScanBoxRequest({ box: scanArea.box, seq: nextRequest() });
+  }, [nextRequest, scanArea.box]);
+
   const handleScan = useCallback(async () => {
+    const area = describeScanArea(viewportRef.current);
+    if (!area.ready) {
+      notify(
+        'warning',
+        'Please choose a specific area',
+        `This view is too broad to scan — a whole city or country cannot be fetched at once. Zoom in until the scan box turns green (it covers ${SCAN_BOX_LABEL}), or press “Zoom to scan box”.`,
+      );
+      return;
+    }
+    const cached = findCachedScan(scanCache, area.box);
+    if (cached) {
+      activateCachedScan(cached, true);
+      return;
+    }
     if (!apiKey.trim()) {
       notify('warning', 'API key required', 'Enter your OpenCelliD key in the top bar, then scan this area.');
       return;
@@ -261,50 +355,77 @@ export default function App() {
         setCreditsUsed((used) => used + result.estimatedCredits);
       }
       const creditNote = `~${result.estimatedCredits} estimated credits`;
-      const coverageNote = `~2 km box at the map centre (${Math.round(result.coverage * 100)}% of this view)`;
-      if (result.focused) {
-        notify(
-          'info',
-          'Focused scan',
-          `OpenCelliD bills by area, so only ${coverageNote} was scanned. Pan or zoom and rescan for another spot.`,
-        );
-      }
+      const partialNote = result.partial ? ' · partial (not saved)' : '';
+
       if (result.records.length === 0) {
-        setDatasetLabel('OpenCelliD · no cells in scan');
+        setRecords([]);
+        setSelectedSiteId(null);
+        setSelectedOperatorKey(null);
+        if (result.partial) {
+          setScanCache((current) => setActiveCachedScan(current, null));
+          setDatasetLabel('OpenCelliD · no cells in scan');
+        } else {
+          const entry: NewCachedScan = {
+            box: result.scanBox,
+            fetchedAt: Date.now(),
+            records: [],
+            sections: result.sections,
+            emptySections: result.emptySections,
+            requests: result.requests,
+          };
+          setScanCache((current) => upsertCachedScan(current, entry));
+          setDatasetLabel('Saved scan · no cells');
+        }
+        setScanBoxRequest({ box: result.scanBox, seq: nextRequest() });
         const detail =
           result.rawCells > 0
             ? `OpenCelliD returned ${result.rawCells.toLocaleString()} cells, but none had usable identifiers. This looks like a parsing issue, not an empty area.`
-            : result.focused
-              ? `${result.requests} request(s) in ${coverageNote} returned zero cells (${creditNote}). OpenCelliD coverage varies by country and operator.`
-              : `${result.requests} request(s) · ${result.emptySections} of ${result.sections} sections returned zero cells (${creditNote}).`;
+            : `${result.requests} request(s) in the ${SCAN_BOX_LABEL} scan box returned zero cells (${creditNote}). OpenCelliD coverage varies by country and operator.${
+                result.partial ? '' : ' Saved so re-scanning this area will not spend credits again.'
+              }`;
         setScanNotice(
           result.rawCells > 0
             ? `Scan issue · ${result.rawCells} API cells had no usable IDs`
-            : `No community cells · ${result.emptySections}/${result.sections} sections empty`,
+            : `No community cells · ${result.emptySections}/${result.sections} sections empty${partialNote}`,
         );
-        notify('info', 'No cells in this view', detail);
+        notify('info', 'No cells in this scan box', detail);
+        if (result.warnings.length > 0) notify('warning', 'Scan warnings', result.warnings.join(' '));
         return;
       }
+
+      if (result.partial) {
+        setScanCache((current) => setActiveCachedScan(current, null));
+      } else {
+        const entry: NewCachedScan = {
+          box: result.scanBox,
+          fetchedAt: Date.now(),
+          records: result.records,
+          sections: result.sections,
+          emptySections: result.emptySections,
+          requests: result.requests,
+        };
+        setScanCache((current) => upsertCachedScan(current, entry));
+      }
       const merged = aggregateTowers(result.records);
-      setScanNotice(
-        result.focused
-          ? `Focused scan · ${coverageNote} · ${creditNote}`
-          : null,
-      );
+      setScanNotice(result.partial ? 'Partial scan · not saved to browser storage' : null);
       setRecords(result.records);
-      setDatasetLabel(`OpenCelliD · ${result.records.length.toLocaleString()} cell records`);
+      setDatasetLabel(
+        `OpenCelliD · ${result.records.length.toLocaleString()} cell records${result.partial ? ' (partial)' : ''}`,
+      );
       setSelectedSiteId(null);
       setSelectedOperatorKey(null);
-      setFitRequest({ seq: nextRequest() });
+      setScanBoxRequest({ box: result.scanBox, seq: nextRequest() });
       notify(
         'success',
         `Scanned ${result.records.length.toLocaleString()} cell records`,
-        `Merged into ${merged.length} physical towers · ${creditNote}${result.focused ? ` · ${coverageNote}` : ''}.`,
+        `Merged into ${merged.length} physical towers in the ${SCAN_BOX_LABEL} box · ${creditNote}${
+          result.partial ? partialNote : ' · saved in this browser'
+        }.`,
       );
       if (result.warnings.length > 0) {
         notify('warning', 'Scan warnings', result.warnings.join(' '));
-      } else if (result.partial && !result.focused) {
-        notify('warning', 'Partial scan', 'Some sections could not be scanned. Zoom in for full coverage.');
+      } else if (result.partial) {
+        notify('warning', 'Partial scan', 'Some parts of the scan box could not be fetched. Try again or move the box slightly.');
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
@@ -316,7 +437,7 @@ export default function App() {
       setScanProgress(null);
       scanAbortRef.current = null;
     }
-  }, [apiKey, nextRequest, notify]);
+  }, [activateCachedScan, apiKey, nextRequest, notify, scanCache]);
 
   const handleLocate = useCallback(() => {
     if (!navigator.geolocation) {
@@ -384,6 +505,8 @@ export default function App() {
   }, [selectedSite, nextRequest]);
 
   const handleResetFilters = useCallback(() => setFilters(defaultFilters()), []);
+  const bottomPillPosition =
+    selectedSite && selectedGroup ? 'left-1/2 sm:left-[calc(50%-210px)]' : 'left-1/2';
 
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-app text-secondary">
@@ -395,6 +518,7 @@ export default function App() {
         creditsUsed={creditsUsed}
         creditAllowance={DAILY_CREDIT_ALLOWANCE}
         theme={theme}
+        scanReady={scanArea.ready}
         onToggleTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
         onApiKeyChange={setApiKey}
         onScan={handleScan}
@@ -438,8 +562,11 @@ export default function App() {
             showCones={filters.showCones}
             showHomeLine={filters.showHomeLine}
             homeMode={homeMode}
+            scanArea={scanArea}
+            initialCenter={initialCenter}
             focusRequest={focusRequest}
             fitRequest={fitRequest}
+            scanBoxRequest={scanBoxRequest}
             onViewportChange={handleViewportChange}
             onSelectOperator={handleSelectOperator}
             onHomePinSet={handleHomePinSet}
@@ -473,7 +600,11 @@ export default function App() {
 
             <div
               className="flex items-center gap-1.5 pl-1 text-[10px] text-tertiary"
-              title="Current dataset source"
+              title={
+                activeCachedScan
+                  ? `Current dataset source · saved in this browser ${formatSavedAt(activeCachedScan.fetchedAt)}`
+                  : 'Current dataset source'
+              }
             >
               <span
                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -493,12 +624,45 @@ export default function App() {
           {!selectedSite && <InspectorHint hasSites={sites.length > 0} />}
           <MapPinHint homePin={homePin} />
 
-          {scanning && (
-            <div className="absolute bottom-4 left-1/2 z-[950] flex -translate-x-1/2 items-center gap-2 rounded-full bg-panel/85 px-4 py-2 text-[11px] text-accent-text shadow-lg backdrop-blur-md animate-fade-up">
+          {scanning ? (
+            <div
+              className={`absolute bottom-4 ${bottomPillPosition} z-[950] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-panel/85 px-4 py-2 text-[11px] text-accent-text shadow-lg backdrop-blur-md animate-fade-up`}
+            >
               <Radar size={14} className="animate-pulse" />
               {scanProgress && scanProgress.completed > 1
                 ? `Scanning section ${scanProgress.completed} · ${scanProgress.records} cells found…`
-                : 'Querying OpenCelliD for this viewport…'}
+                : `Querying OpenCelliD · ${SCAN_BOX_LABEL} scan box…`}
+            </div>
+          ) : scanArea.ready ? (
+            <div
+              className={`pointer-events-none absolute bottom-4 ${bottomPillPosition} z-[950] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-emerald-500/25 bg-panel/85 px-3.5 py-1.5 text-[10px] text-secondary shadow-lg backdrop-blur-md`}
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+              <span className="font-semibold text-primary">Scan box ready</span>
+              <span className="hidden text-tertiary sm:inline">
+                · {SCAN_BOX_LABEL} · from ~{scanArea.estimatedCredits} credits
+              </span>
+            </div>
+          ) : (
+            <div
+              className={`absolute bottom-4 ${bottomPillPosition} z-[950] flex w-max max-w-[calc(100%-7.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border border-amber-500/35 bg-panel/90 px-3 py-2 text-[11px] text-secondary shadow-lg backdrop-blur-md animate-fade-up sm:max-w-[calc(100%-9rem)] sm:rounded-full`}
+            >
+              <span className="flex items-center gap-1.5">
+                <AlertTriangle size={13} className="shrink-0 text-amber-500" />
+                <span>
+                  <span className="font-semibold text-primary">Choose a specific area</span>
+                  <span className="hidden sm:inline"> — zoom in until the scan box turns green</span>
+                  <span className="sm:hidden"> — zoom in</span>
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={handleZoomToScanBox}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-semibold text-amber-600 transition hover:bg-amber-500/25"
+              >
+                <ZoomIn size={12} />
+                Zoom to scan box
+              </button>
             </div>
           )}
 

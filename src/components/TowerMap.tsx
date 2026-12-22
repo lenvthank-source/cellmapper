@@ -21,6 +21,7 @@ import {
   wedgesOverlap,
   type Wedge,
 } from '../utils/geoMath';
+import type { ScanArea } from '../utils/scanArea';
 import { describeTowerStatus } from '../utils/towerStatus';
 
 export interface FocusRequest {
@@ -33,6 +34,11 @@ export interface FitRequest {
   seq: number;
 }
 
+export interface ScanBoxRequest {
+  box: MapViewport;
+  seq: number;
+}
+
 interface TowerMapProps {
   sites: TowerSite[];
   selectedSite: TowerSite | null;
@@ -41,15 +47,17 @@ interface TowerMapProps {
   showCones: boolean;
   showHomeLine: boolean;
   homeMode: boolean;
+  /** Scan box at the current map centre; drawn amber (blocked) or green (ready). */
+  scanArea: ScanArea;
+  initialCenter: [number, number];
   focusRequest: FocusRequest | null;
   fitRequest: FitRequest | null;
+  scanBoxRequest: ScanBoxRequest | null;
   onViewportChange: (viewport: MapViewport) => void;
   onSelectOperator: (site: TowerSite, operatorKey: string) => void;
   onHomePinSet: (position: { lat: number; lon: number }) => void;
   onHomePinClear: () => void;
 }
-
-const DEFAULT_CENTER: [number, number] = [28.5463, 77.0298];
 
 function escapeHtml(value: string): string {
   return value
@@ -239,8 +247,11 @@ export function TowerMap({
   showCones,
   showHomeLine,
   homeMode,
+  scanArea,
+  initialCenter,
   focusRequest,
   fitRequest,
+  scanBoxRequest,
   onViewportChange,
   onSelectOperator,
   onHomePinSet,
@@ -248,6 +259,7 @@ export function TowerMap({
 }: TowerMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const scanBoxLayerRef = useRef<L.LayerGroup | null>(null);
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
   const coneLayerRef = useRef<L.LayerGroup | null>(null);
   const homeLayerRef = useRef<L.LayerGroup | null>(null);
@@ -268,7 +280,7 @@ export function TowerMap({
     if (!containerRef.current || mapRef.current) return;
     const container = containerRef.current;
     const map = L.map(container, {
-      center: DEFAULT_CENTER,
+      center: initialCenter,
       zoom: 15,
       zoomControl: false,
       attributionControl: true,
@@ -279,6 +291,8 @@ export function TowerMap({
     }).addTo(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
+    // Draw the scan box under markers so masts and cones stay readable.
+    scanBoxLayerRef.current = L.layerGroup().addTo(map);
     markerLayerRef.current = L.layerGroup().addTo(map);
     coneLayerRef.current = L.layerGroup().addTo(map);
     lineLayerRef.current = L.layerGroup().addTo(map);
@@ -336,6 +350,36 @@ export function TowerMap({
     // Only re-fit when explicitly requested (new scan / reset view).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitRequest?.seq]);
+
+  /* Draw the fixed-size scan box at the current map centre. */
+  useEffect(() => {
+    const layer = scanBoxLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    const { south, west, north, east } = scanArea.box;
+    const rectangle = L.rectangle(
+      [
+        [south, west],
+        [north, east],
+      ],
+      {
+        interactive: false,
+        className: `scan-area-box ${scanArea.ready ? 'scan-area-box--ready' : 'scan-area-box--blocked'}`,
+        weight: 2,
+      },
+    );
+    rectangle.addTo(layer);
+  }, [scanArea]);
+
+  /* Fit the view to the scan box when explicitly requested (scan / zoom helper). */
+  useEffect(() => {
+    if (!scanBoxRequest || !mapRef.current) return;
+    const box = scanBoxRequest.box;
+    const bounds = L.latLngBounds([box.south, box.west], [box.north, box.east]);
+    mapRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 17, animate: true });
+    // Only re-fit when explicitly requested.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanBoxRequest?.seq]);
 
   useEffect(() => {
     if (!focusRequest || !mapRef.current) return;

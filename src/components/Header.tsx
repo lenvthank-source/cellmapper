@@ -24,6 +24,8 @@ interface HeaderProps {
   creditsUsed: number;
   creditAllowance: number;
   theme: Theme;
+  /** Whether the current view is zoomed in enough to scan the 1.5 km box. */
+  scanReady: boolean;
   onToggleTheme: () => void;
   onApiKeyChange: (value: string) => void;
   onScan: () => void;
@@ -43,6 +45,7 @@ export function Header({
   creditsUsed,
   creditAllowance,
   theme,
+  scanReady,
   onToggleTheme,
   onApiKeyChange,
   onScan,
@@ -88,7 +91,7 @@ export function Header({
         <div className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 sm:flex-none">
           <div
             className="flex shrink-0 items-center gap-1.5 pr-1"
-            title={`Estimated credits left today. OpenCelliD allows ~${creditAllowance.toLocaleString()} credits/day and a focused scan uses ~47. This is a local estimate — it resets daily.`}
+            title={`Estimated credits left today. OpenCelliD allows ~${creditAllowance.toLocaleString()} credits/day; a 1.5 km scan box costs ~30 credits per request (extra pages cost more). This is a local estimate — it resets daily.`}
           >
             <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
             <span className={`font-mono text-[11px] font-semibold ${tone}`}>
@@ -123,7 +126,11 @@ export function Header({
             type="button"
             onClick={onScan}
             disabled={scanning}
-            title="Scans a ~2 km box at the map centre. OpenCelliD bills by area (~47 credits per scan)."
+            title={
+              scanReady
+                ? 'Scans the green 1.5 × 1.5 km box at the map centre. OpenCelliD bills by area (~30 credits per request; extra pages cost more).'
+                : 'Choose a specific area first — zoom in until the scan box turns green, or use “Zoom to scan box”.'
+            }
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 text-xs font-bold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {scanning ? <LoaderCircle size={14} className="animate-spin" /> : <Satellite size={14} />}

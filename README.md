@@ -14,9 +14,10 @@
 </div>
 
 CellScope RF is a static single-page app for exploring cellular infrastructure. It scans live
-[OpenCelliD](https://opencellid.org/) data around the current map view, merges raw cell rows into physical
-towers, and turns 3GPP identifiers into readable operators, bands, channels, sectors and estimated site
-hosts.
+[OpenCelliD](https://opencellid.org/) data from a fixed 1.5 km × 1.5 km box at the map centre, merges raw
+cell rows into physical towers, and turns 3GPP identifiers into readable operators, bands, channels,
+sectors and estimated site hosts. Completed scans are cached in the browser, so reloading or revisiting
+an area does not spend OpenCelliD credits again.
 
 There is **no backend and no database** — everything runs in the browser and deploys to any static host.
 
@@ -34,10 +35,14 @@ There is **no backend and no database** — everything runs in the browser and d
 
 ## Highlights
 
-- **Live OpenCelliD scan** — queries `GET /cell/getInArea` for a focused box (up to ~1.9 km × 1.9 km,
-  ~3.6 km²) at the map centre, up to 50 cells per request and 150 per section. Rejected boxes are
-  subdivided automatically, and scans stop at a hard cap of 12 requests / 180 estimated credits to
-  protect the daily allowance.
+- **Credit-conscious live scan** — queries `GET /cell/getInArea` for a fixed **1.5 km × 1.5 km box**
+  (~2.25 km², base ~30 estimated credits) at the map centre, up to 50 cells per request and 150 per box.
+  A visible scan box turns **amber** when the view is too broad and **green** when it is ready to scan.
+  Rejected boxes are subdivided automatically, and scans stop at a hard cap of 12 requests / 180
+  estimated credits to protect the daily allowance.
+- **Browser scan cache** — successful scans are saved in `localStorage` and restored after reload or a
+  return visit. Rescanning an area already saved in this browser reuses the local records instead of
+  spending credits again.
 - **Telecom dictionary** — maps public Indian MCC/MNC assignments (213 across MCC 404 and 405) plus
   selected global pairs to real operators, circles and brand colours. Retired brands such as Aircel,
   Uninor, Tata Docomo, Idea, Vodafone, Loop, S Tel and Reliance Communications keep their real names
@@ -85,7 +90,8 @@ The app opens with an **empty map on the light theme**. To load towers:
 
 1. Get a free API key from [OpenCelliD](https://opencellid.org/).
 2. Paste it into the **OpenCelliD API key** field in the header.
-3. Press **Scan Area** (the satellite button).
+3. If the scan box is amber, press **Zoom to scan box** or zoom in manually until it turns green.
+4. Press **Scan Area** (the satellite button).
 
 Your key is saved only in this browser's `localStorage`. The app has no server and never receives it.
 
@@ -93,8 +99,17 @@ Your key is saved only in this browser's `localStorage`. The app has no server a
 
 ### Scanning
 
-- A scan covers a focused box at the map centre (~47 estimated credits for a full 3.6 km² box at
-  OpenCelliD's 13 credits/km² rate). Pan or zoom the map and scan again to cover other spots.
+- A scan covers the fixed **1.5 km × 1.5 km box** at the map centre. The base request costs about 30
+  estimated credits at OpenCelliD's observed 13 credits/km² rate; extra result pages cost roughly 30
+  credits each.
+- Whole cities and countries cannot be scanned in one request. When the map view is too broad, the box
+  turns amber, the message says **“Choose a specific area”**, and **Zoom to scan box** is offered as a
+  one-click way to zoom to a valid search area. No API request is made while the box is amber.
+- When the view is specific enough, the box turns green and **Scan Area** becomes available.
+- Successful scans are stored in this browser's `localStorage`. Reloading restores the last saved scan,
+  and pressing **Scan Area** again over the same area uses the cache instead of sending another request.
+- The app keeps up to 24 saved scan boxes. Older boxes are dropped first, so storage stays within the
+  browser's local-storage limits. Clearing site data removes the cache.
 - The header credit meter is a **local estimate** based on scans made in this browser; OpenCelliD does
   not expose a balance endpoint.
 - Cells without dates are normal from the JSON API. They still appear when their technology and band
@@ -102,6 +117,8 @@ Your key is saved only in this browser's `localStorage`. The app has no server a
 
 ### Reading the map
 
+- The dashed box at the map centre is the fixed scan area: amber means zoom in first, green means
+  **Scan Area** can run.
 - Each circle pin is a physical mast with an operator logo and sector count.
 - A circle with a number is a shared mast with several operators. Click it to zoom in and expand the
   logo rail, or zoom in manually to see the individual operator buttons.
@@ -128,25 +145,31 @@ and tenants stay stable), then filters are applied per tower and per sector.
 ## How it works
 
 ```
-OpenCelliD /cell/getInArea
-        │
-        ▼
-src/utils/opencellid.ts      parse rows, decode EARFCN/NRARFCN, timestamps
-        │
-        ▼
+Map viewport
+    │
+    ▼
+src/utils/scanArea.ts         1.5 km box, credits estimate, zoom-in guard
+    │                         (cache hit → skip OpenCelliD entirely)
+    ▼
+src/utils/scanCache.ts        load/save successful scans in localStorage
+    │
+    ▼
+src/utils/opencellid.ts       parse rows, decode EARFCN/NRARFCN, timestamps
+    │
+    ▼
 src/utils/towerAggregator.ts  merge rows into physical towers + sectors
-        │
-        ▼
+    │
+    ▼
 src/utils/towerSites.ts       cluster towers within 75 m into sites
-        │                     attach inferred host + operator groups
-        ▼
+    │                         attach inferred host + operator groups
+    ▼
 src/utils/towerCompanies.ts   host inference (Indus Towers, Jio/Altius, BSNL, …)
-        │
-        ▼
+    │
+    ▼
 src/App.tsx                   apply filters, project sites to visible towers
-        │
-        ├──▶ TowerMap.tsx      Leaflet markers, shared-mast rail, cones, home pin
-        └──▶ TowerInspector   operator switcher, host card, sectors, line of sight
+    │
+    ├──▶ TowerMap.tsx         Leaflet markers, scan box, shared-mast rail, cones
+    └──▶ TowerInspector      operator switcher, host card, sectors, line of sight
 ```
 
 ### Tower status
@@ -184,7 +207,9 @@ seconds, milliseconds and ISO strings.
 │   │   └── operatorGlyphs.ts
 │   ├── types/telecom.ts
 │   ├── utils/
-│   │   ├── opencellid.ts       # Area API client, parsing, focused scan
+│   │   ├── scanArea.ts         # fixed 1.5 km scan box, credits, zoom guard
+│   │   ├── scanCache.ts        # localStorage cache of completed scans
+│   │   ├── opencellid.ts       # Area API client, parsing, bounded scan
 │   │   ├── towerAggregator.ts  # record → physical tower + sectors
 │   │   ├── towerSites.ts       # site clustering and operator grouping
 │   │   ├── towerCompanies.ts   # host/tenant inference
@@ -242,6 +267,9 @@ Notes:
 - **Free-space path loss** is an ideal-air estimate; buildings, foliage and antenna height add loss.
 - **Credit estimates are local.** The header meter approximates usage from scans in this browser and
   resets daily; it is not an OpenCelliD account balance.
+- **Cached scans are local too.** Saved scans live only in that browser's `localStorage`, are not
+  synced between devices, and can become outdated as OpenCelliD changes. Clear site data to force a
+  fresh scan.
 - **Some cells are ambiguous.** Unmapped MCC/MNC pairs fall back to an "Unmapped" operator label, and
   raw cells missing usable identifiers are skipped.
 
