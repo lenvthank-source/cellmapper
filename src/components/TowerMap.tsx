@@ -34,6 +34,10 @@ export interface FitRequest {
   seq: number;
 }
 
+export interface MapResetRequest {
+  seq: number;
+}
+
 export interface ScanBoxRequest {
   box: MapViewport;
   seq: number;
@@ -50,8 +54,10 @@ interface TowerMapProps {
   /** Scan box at the current map centre; drawn amber (blocked) or green (ready). */
   scanArea: ScanArea;
   initialCenter: [number, number];
+  standardCenter: [number, number];
   focusRequest: FocusRequest | null;
   fitRequest: FitRequest | null;
+  resetRequest: MapResetRequest | null;
   scanBoxRequest: ScanBoxRequest | null;
   onViewportChange: (viewport: MapViewport) => void;
   onSelectOperator: (site: TowerSite, operatorKey: string) => void;
@@ -249,8 +255,10 @@ export function TowerMap({
   homeMode,
   scanArea,
   initialCenter,
+  standardCenter,
   focusRequest,
   fitRequest,
+  resetRequest,
   scanBoxRequest,
   onViewportChange,
   onSelectOperator,
@@ -350,6 +358,14 @@ export function TowerMap({
     // Only re-fit when explicitly requested (new scan / reset view).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitRequest?.seq]);
+
+  /* Return to the standard Delhi map when the user skips the location prompt. */
+  useEffect(() => {
+    if (!resetRequest || !mapRef.current) return;
+    mapRef.current.setView(standardCenter, 15, { animate: true });
+    // Only re-center when explicitly requested.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetRequest?.seq]);
 
   /* Draw the fixed-size scan box at the current map centre. */
   useEffect(() => {

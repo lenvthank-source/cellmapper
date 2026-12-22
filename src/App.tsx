@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Maximize2, MapPin, Radar, ZoomIn } from 'lucide-react';
 import { Header, type Theme } from './components/Header';
+import { LocationPrompt, LocationSuggestion } from './components/LocationPrompt';
 import { InspectorHint, MapPinHint, TowerInspector } from './components/TowerInspector';
 import { Sidebar } from './components/Sidebar';
 import { Toasts } from './components/Toasts';
 import {
   type FocusRequest,
   type FitRequest,
+  type MapResetRequest,
   type ScanBoxRequest,
   TowerMap,
 } from './components/TowerMap';
@@ -160,16 +162,24 @@ export default function App() {
   const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [datasetLabel, setDatasetLabel] = useState(() => cachedDatasetLabel(initialActive));
   const [locating, setLocating] = useState(false);
+  /** Ask explicitly on every page load; “Not now” falls back to the standard Delhi map. */
+  const [locationPromptOpen, setLocationPromptOpen] = useState(true);
+  const [locationSuggestionOpen, setLocationSuggestionOpen] = useState(false);
   const [creditsUsed, setCreditsUsed] = useState(loadCreditsUsed);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [homeMode, setHomeMode] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const [fitRequest, setFitRequest] = useState<FitRequest | null>(null);
+  const [resetRequest, setResetRequest] = useState<MapResetRequest | null>(null);
   const [scanBoxRequest, setScanBoxRequest] = useState<ScanBoxRequest | null>(() =>
     initialActive ? { box: initialActive.box, seq: 1 } : null,
   );
 
+  const standardCenter = useMemo<[number, number]>(
+    () => [(DEFAULT_VIEWPORT.south + DEFAULT_VIEWPORT.north) / 2, (DEFAULT_VIEWPORT.west + DEFAULT_VIEWPORT.east) / 2],
+    [],
+  );
   const initialCenter = useMemo<[number, number]>(() => {
     const box = initialActive?.box ?? DEFAULT_VIEWPORT;
     return [(box.south + box.north) / 2, (box.west + box.east) / 2];
@@ -439,31 +449,75 @@ export default function App() {
     }
   }, [activateCachedScan, apiKey, nextRequest, notify, scanCache]);
 
-  const handleLocate = useCallback(() => {
-    if (!navigator.geolocation) {
-      notify('error', 'Geolocation unavailable', 'This browser does not expose location services. Right-click the map instead.');
-      return;
-    }
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const pin: HomePin = {
-          lat: position.coords.latitude,
-          lon: position.coords.longitude,
-          label: 'My location',
-        };
-        setHomePin(pin);
-        setFocusRequest({ lat: pin.lat, lon: pin.lon, seq: nextRequest() });
-        setLocating(false);
-        notify('success', 'Rooftop pin placed', `${pin.lat.toFixed(5)}, ${pin.lon.toFixed(5)} — select a tower for bearing and path loss.`);
-      },
-      (error) => {
-        setLocating(false);
-        notify('warning', 'Location not available', error.message || 'Check browser permission or right-click the map to set the pin manually.');
-      },
-      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 },
+  const handleLocate = useCallback(
+    (source: 'header' | 'prompt' | 'suggestion' = 'header') => {
+      const closePromptForFailure = () => {
+        if (source === 'header') return;
+        setLocationPromptOpen(false);
+        setLocationSuggestionOpen(true);
+      };
+
+      if (!navigator.geolocation) {
+        closePromptForFailure();
+        notify('error', 'Geolocation unavailable', 'This browser does not expose location services. Right-click the map instead.');
+        return;
+      }
+      setLocating(true);
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const pin: HomePin = {
+            lat: position.coords.latitude,
+            lon: position.coords.longitude,
+            label: 'My location',
+          };
+          setHomePin(pin);
+          setFocusRequest({ lat: pin.lat, lon: pin.lon, seq: nextRequest() });
+          setLocating(false);
+          setLocationPromptOpen(false);
+          setLocationSuggestionOpen(false);
+          notify(
+            'success',
+            'Location found',
+            `Map centred on your area and rooftop pin set at ${pin.lat.toFixed(5)}, ${pin.lon.toFixed(5)}. Press Scan Area to find nearby towers.`,
+          );
+        },
+        (error) => {
+          setLocating(false);
+          closePromptForFailure();
+          notify(
+            'warning',
+            'Location not available',
+            error.message || 'Check browser permission or right-click the map to set the pin manually.',
+          );
+        },
+        { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 },
+      );
+    },
+    [nextRequest, notify],
+  );
+
+  const handleUseLocationFromPrompt = useCallback(() => {
+    handleLocate('prompt');
+  }, [handleLocate]);
+
+  const handleLocationNotNow = useCallback(() => {
+    setLocationPromptOpen(false);
+    setLocationSuggestionOpen(true);
+    setResetRequest({ seq: nextRequest() });
+    notify(
+      'info',
+      'Standard Delhi map',
+      'Location was not shared. Use “Find towers nearby” or the header location button to centre the map on your area.',
     );
   }, [nextRequest, notify]);
+
+  const handleEnableLocationSuggestion = useCallback(() => {
+    handleLocate('suggestion');
+  }, [handleLocate]);
+
+  const handleDismissLocationSuggestion = useCallback(() => {
+    setLocationSuggestionOpen(false);
+  }, []);
 
   const handleHomePinSet = useCallback(
     (position: { lat: number; lon: number }) => {
@@ -522,7 +576,7 @@ export default function App() {
         onToggleTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
         onApiKeyChange={setApiKey}
         onScan={handleScan}
-        onLocate={handleLocate}
+        onLocate={() => handleLocate('header')}
         onClearHome={() => {
           setHomePin(null);
           notify('info', 'Home pin removed', 'Distance and bearing overlays are hidden.');
@@ -564,8 +618,10 @@ export default function App() {
             homeMode={homeMode}
             scanArea={scanArea}
             initialCenter={initialCenter}
+            standardCenter={standardCenter}
             focusRequest={focusRequest}
             fitRequest={fitRequest}
+            resetRequest={resetRequest}
             scanBoxRequest={scanBoxRequest}
             onViewportChange={handleViewportChange}
             onSelectOperator={handleSelectOperator}
@@ -623,6 +679,22 @@ export default function App() {
 
           {!selectedSite && <InspectorHint hasSites={sites.length > 0} />}
           <MapPinHint homePin={homePin} />
+
+          {locationSuggestionOpen && !locationPromptOpen && (
+            <LocationSuggestion
+              locating={locating}
+              onEnable={handleEnableLocationSuggestion}
+              onDismiss={handleDismissLocationSuggestion}
+            />
+          )}
+
+          {locationPromptOpen && (
+            <LocationPrompt
+              locating={locating}
+              onUseLocation={handleUseLocationFromPrompt}
+              onNotNow={handleLocationNotNow}
+            />
+          )}
 
           {scanning ? (
             <div

@@ -86,7 +86,11 @@ npm run dev
 
 Open the URL printed by Vite (default `http://localhost:5173`).
 
-The app opens with an **empty map on the light theme**. To load towers:
+The app opens with an **empty map on the light theme** and asks whether to use your browser location.
+Choosing **Use my location** centres the map on your area and sets a rooftop pin. Choosing **Not now**
+keeps the standard Delhi map and leaves a reminder to enable location later.
+
+To load towers:
 
 1. Get a free API key from [OpenCelliD](https://opencellid.org/).
 2. Paste it into the **OpenCelliD API key** field in the header.
@@ -94,6 +98,7 @@ The app opens with an **empty map on the light theme**. To load towers:
 4. Press **Scan Area** (the satellite button).
 
 Your key is saved only in this browser's `localStorage`. The app has no server and never receives it.
+Your location is used only in the browser to centre the map and set the rooftop pin.
 
 ## Using the app
 
