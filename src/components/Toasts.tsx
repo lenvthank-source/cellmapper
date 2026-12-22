@@ -23,7 +23,7 @@ interface ToastsProps {
 export function Toasts({ toasts, onDismiss }: ToastsProps) {
   if (!toasts.length) return null;
   return (
-    <div className="pointer-events-none fixed right-3 top-3 z-[2000] flex w-[min(360px,calc(100vw-24px))] flex-col gap-2">
+    <div className="pointer-events-none fixed right-3 top-28 z-[2000] flex w-[min(360px,calc(100vw-24px))] flex-col gap-2 sm:top-3">
       {toasts.map((toast) => {
         const Icon = ICONS[toast.kind];
         return (

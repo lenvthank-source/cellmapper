@@ -137,12 +137,13 @@ export function Sidebar({
 
   return (
     <aside
-      className={`absolute inset-y-0 left-0 z-[1200] flex flex-col border-r border-line bg-panel shadow-panel backdrop-blur-xl transition-all duration-200 md:static md:z-auto md:shadow-none ${
+      className={`absolute inset-y-0 left-0 z-[1200] flex flex-col border-r border-line bg-panel shadow-panel backdrop-blur-xl transition-[width,transform] duration-200 md:static md:z-auto md:shadow-none ${
         open
-          ? 'w-[288px] translate-x-0 md:w-[272px]'
-          : 'w-[288px] -translate-x-full md:w-0 md:translate-x-0 md:overflow-hidden md:border-r-0'
+          ? 'w-[min(88vw,320px)] translate-x-0 md:w-[272px]'
+          : 'w-[min(88vw,320px)] -translate-x-full md:w-0 md:translate-x-0 md:overflow-hidden md:border-r-0'
       }`}
       aria-label="Filters and legend"
+      aria-hidden={!open}
     >
       <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3.5">
         <div className="flex items-center gap-2">
@@ -154,7 +155,7 @@ export function Sidebar({
             type="button"
             onClick={onReset}
             title="Reset all filters"
-            className="grid h-7 w-7 place-items-center rounded-lg text-tertiary transition hover:bg-wash/5 hover:text-accent-text"
+            className="grid h-8 w-8 place-items-center rounded-lg text-tertiary transition hover:bg-wash/5 hover:text-accent-text sm:h-7 sm:w-7"
           >
             <RotateCcw size={14} />
           </button>
@@ -162,14 +163,14 @@ export function Sidebar({
             type="button"
             onClick={onClose}
             title="Collapse sidebar"
-            className="grid h-7 w-7 place-items-center rounded-lg text-tertiary transition hover:bg-wash/5 hover:text-accent-text"
+            className="grid h-8 w-8 place-items-center rounded-lg text-tertiary transition hover:bg-wash/5 hover:text-accent-text sm:h-7 sm:w-7"
           >
             <X size={15} />
           </button>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-2 py-4">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-2 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="mx-2 rounded-xl bg-wash/[0.04] px-3 py-2.5">
           <div className="font-mono text-xl font-bold text-accent-text">{visibleCount}</div>
           <div className="text-[10px] uppercase tracking-wider text-tertiary">
@@ -186,7 +187,7 @@ export function Sidebar({
                 aria-label="Active tower window"
                 value={filters.activeWindowDays}
                 onChange={(event) => onChange({ ...filters, activeWindowDays: Number(event.target.value) })}
-                className="rounded-lg border border-line2 bg-raised px-2 py-1 text-[11px] text-secondary outline-none focus:border-accent"
+                className="rounded-lg border border-line2 bg-raised px-2 py-1 text-base text-secondary outline-none focus:border-accent sm:text-[11px]"
               >
                 <option value={180}>6 months</option>
                 <option value={365}>1 year</option>

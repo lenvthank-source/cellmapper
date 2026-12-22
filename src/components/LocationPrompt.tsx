@@ -15,7 +15,7 @@ export function LocationPrompt({ locating, onUseLocation, onNotNow }: LocationPr
       aria-modal="true"
       aria-labelledby="location-prompt-title"
     >
-      <div className="w-full max-w-sm rounded-2xl border border-line bg-panel/95 p-5 shadow-panel backdrop-blur-xl animate-fade-up">
+      <div className="max-h-[calc(100svh-2rem)] w-full max-w-sm overflow-y-auto overscroll-contain rounded-2xl border border-line bg-panel/95 p-5 shadow-panel backdrop-blur-xl animate-fade-up">
         <div className="flex items-start gap-3">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-500/15 text-accent-text">
             <LocateFixed size={20} />

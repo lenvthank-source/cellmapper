@@ -58,8 +58,31 @@ body,
   color: rgb(var(--c-mid));
 }
 
+html,
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  touch-action: manipulation;
+}
+
+/* Use the small viewport height so mobile browser toolbars cannot make the
+   header and sidebar jump up and down while the app is open. */
+#root {
+  height: 100vh;
+  height: 100svh;
+}
+
 * {
   -webkit-tap-highlight-color: transparent;
+}
+
+.app-header {
+  padding-top: env(safe-area-inset-top);
 }
 
 ::-webkit-scrollbar {
@@ -527,4 +550,14 @@ input[type='password']::-ms-clear {
   .leaflet-control-attribution {
     font-size: 9px !important;
   }
+
+  .leaflet-control-zoom a {
+    width: 40px !important;
+    height: 40px !important;
+    line-height: 40px !important;
+  }
+}
+
+.leaflet-bottom.leaflet-right {
+  bottom: max(10px, env(safe-area-inset-bottom));
 }

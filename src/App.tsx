@@ -563,7 +563,7 @@ export default function App() {
     selectedSite && selectedGroup ? 'left-1/2 sm:left-[calc(50%-210px)]' : 'left-1/2';
 
   return (
-    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-app text-secondary">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-app text-secondary">
       <Header
         apiKey={apiKey}
         scanning={scanning}
@@ -698,7 +698,7 @@ export default function App() {
 
           {scanning ? (
             <div
-              className={`absolute bottom-4 ${bottomPillPosition} z-[950] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-panel/85 px-4 py-2 text-[11px] text-accent-text shadow-lg backdrop-blur-md animate-fade-up`}
+              className={`absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] ${bottomPillPosition} z-[950] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-panel/85 px-4 py-2 text-[11px] text-accent-text shadow-lg backdrop-blur-md animate-fade-up`}
             >
               <Radar size={14} className="animate-pulse" />
               {scanProgress && scanProgress.completed > 1
@@ -707,7 +707,7 @@ export default function App() {
             </div>
           ) : scanArea.ready ? (
             <div
-              className={`pointer-events-none absolute bottom-4 ${bottomPillPosition} z-[950] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-emerald-500/25 bg-panel/85 px-3.5 py-1.5 text-[10px] text-secondary shadow-lg backdrop-blur-md`}
+              className={`pointer-events-none absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] ${bottomPillPosition} z-[950] flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-emerald-500/25 bg-panel/85 px-3.5 py-1.5 text-[10px] text-secondary shadow-lg backdrop-blur-md`}
             >
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
               <span className="font-semibold text-primary">Scan box ready</span>
@@ -717,7 +717,7 @@ export default function App() {
             </div>
           ) : (
             <div
-              className={`absolute bottom-4 ${bottomPillPosition} z-[950] flex w-max max-w-[calc(100%-7.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border border-amber-500/35 bg-panel/90 px-3 py-2 text-[11px] text-secondary shadow-lg backdrop-blur-md animate-fade-up sm:max-w-[calc(100%-9rem)] sm:rounded-full`}
+              className={`absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] ${bottomPillPosition} z-[950] flex w-max max-w-[calc(100%-7.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border border-amber-500/35 bg-panel/90 px-3 py-2 text-[11px] text-secondary shadow-lg backdrop-blur-md animate-fade-up sm:max-w-[calc(100%-9rem)] sm:rounded-full`}
             >
               <span className="flex items-center gap-1.5">
                 <AlertTriangle size={13} className="shrink-0 text-amber-500" />

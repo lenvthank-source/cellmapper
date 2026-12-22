@@ -332,7 +332,18 @@ export function TowerMap({
     mapRef.current = map;
     emitViewport();
 
+    // Keep Leaflet's internal size in sync when the header, sidebar, keyboard
+    // or mobile browser viewport changes the container size.
+    let resizeFrame = 0;
+    const resizeObserver = new ResizeObserver(() => {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => map.invalidateSize());
+    });
+    resizeObserver.observe(container);
+
     return () => {
+      resizeObserver.disconnect();
+      cancelAnimationFrame(resizeFrame);
       if (hoverClearRef.current !== null) {
         window.clearTimeout(hoverClearRef.current);
         hoverClearRef.current = null;

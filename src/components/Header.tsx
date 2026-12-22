@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ButtonHTMLAttributes } from 'react';
 import {
   Eye,
   EyeOff,
@@ -35,7 +35,158 @@ interface HeaderProps {
 }
 
 const iconButton =
-  'grid h-9 w-9 shrink-0 place-items-center rounded-lg text-tertiary transition hover:bg-wash/5 hover:text-accent-text';
+  'grid h-9 w-9 shrink-0 place-items-center rounded-lg text-tertiary transition hover:bg-wash/5 hover:text-accent-text disabled:opacity-60';
+
+function IconButton({
+  children,
+  className = '',
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" className={`${iconButton} ${className}`} {...props}>
+      {children}
+    </button>
+  );
+}
+
+function Brand({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className="flex min-w-0 shrink-0 items-center gap-2.5">
+      <div className="relative grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-700">
+        <Radar size={19} className="text-white" />
+      </div>
+      <div className="min-w-0">
+        <h1 className="truncate text-sm font-extrabold tracking-tight text-primary sm:text-[15px]">
+          CellScope RF
+        </h1>
+        {!compact && (
+          <p className="hidden truncate text-[10px] text-tertiary sm:block">
+            Cellular Tower &amp; Spectrum Explorer
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Credits({
+  creditsLeft,
+  tone,
+  dot,
+  compact = false,
+  className = '',
+}: {
+  creditsLeft: number;
+  tone: string;
+  dot: string;
+  compact?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`flex shrink-0 items-center gap-1.5 tabular-nums ${compact ? 'w-[3.25rem] justify-end' : 'pr-1'} ${className}`}
+      title={`Estimated credits left today. OpenCelliD allows ~1,000 credits/day; a 1.5 km scan box costs ~30 credits per request (extra pages cost more). This is a local estimate — it resets daily.`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+      <span className={`font-mono text-[11px] font-semibold ${tone}`}>
+        {creditsLeft.toLocaleString()}
+      </span>
+      {!compact && <span className="text-[10px] text-tertiary">credits</span>}
+    </div>
+  );
+}
+
+function ApiKeyField({
+  apiKey,
+  showKey,
+  onToggleKey,
+  onApiKeyChange,
+  className = '',
+}: {
+  apiKey: string;
+  showKey: boolean;
+  onToggleKey: () => void;
+  onApiKeyChange: (value: string) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`group relative ${className}`}>
+      <KeyRound
+        size={13}
+        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-placeholder"
+      />
+      <input
+        type={showKey ? 'text' : 'password'}
+        value={apiKey}
+        onChange={(event) => onApiKeyChange(event.target.value)}
+        placeholder="OpenCelliD API key"
+        spellCheck={false}
+        autoComplete="off"
+        aria-label="OpenCelliD API key"
+        className="h-9 w-full rounded-lg border border-line bg-raised pl-8 pr-9 text-base text-primary outline-none transition placeholder:text-placeholder focus:border-accent/60 focus:ring-1 focus:ring-accent/30 sm:text-xs"
+      />
+      <button
+        type="button"
+        onClick={onToggleKey}
+        title={showKey ? 'Hide key' : 'Show key'}
+        aria-label={showKey ? 'Hide API key' : 'Show API key'}
+        className="absolute right-2 top-1/2 -translate-y-1/2 text-placeholder transition hover:text-secondary"
+      >
+        {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+      </button>
+    </div>
+  );
+}
+
+function ScanButton({
+  scanning,
+  scanReady,
+  onScan,
+  className = '',
+}: {
+  scanning: boolean;
+  scanReady: boolean;
+  onScan: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onScan}
+      disabled={scanning}
+      title={
+        scanReady
+          ? 'Scans the green 1.5 × 1.5 km box at the map centre. OpenCelliD bills by area (~30 credits per request; extra pages cost more).'
+          : 'Choose a specific area first — zoom in until the scan box turns green, or use “Zoom to scan box”.'
+      }
+      className={`inline-flex h-9 min-w-[6.75rem] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3.5 text-xs font-bold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+    >
+      {scanning ? <LoaderCircle size={14} className="animate-spin" /> : <Satellite size={14} />}
+      {scanning ? 'Scanning…' : 'Scan Area'}
+    </button>
+  );
+}
+
+function HomePinButton({
+  homePin,
+  onClearHome,
+  className = '',
+}: {
+  homePin: HomePin | null;
+  onClearHome: () => void;
+  className?: string;
+}) {
+  return (
+    <IconButton
+      onClick={onClearHome}
+      title="Clear rooftop pin"
+      aria-label="Clear rooftop pin"
+      className={`${homePin ? '' : 'pointer-events-none invisible'} ${className}`}
+    >
+      <MapPin size={16} />
+    </IconButton>
+  );
+}
 
 export function Header({
   apiKey,
@@ -62,111 +213,81 @@ export function Header({
   const dot =
     ratio > 0.5 ? 'bg-emerald-500' : ratio > 0.2 ? 'bg-amber-500' : 'bg-rose-500';
 
-  return (
-    <header className="relative z-[1300] shrink-0 border-b border-line bg-panel/95 backdrop-blur-xl">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2 sm:px-4">
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          title="Show or hide the filters &amp; legend sidebar"
-          className={iconButton}
-        >
-          <ListFilter size={17} />
-        </button>
+  const locateButton = (
+    <IconButton
+      onClick={onLocate}
+      disabled={locating}
+      title="Use my location as rooftop pin"
+      aria-label="Use my location as rooftop pin"
+    >
+      {locating ? <LoaderCircle size={16} className="animate-spin" /> : <LocateFixed size={16} />}
+    </IconButton>
+  );
 
-        <div className="flex min-w-0 shrink-0 items-center gap-2.5">
-          <div className="relative grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-700">
-            <Radar size={19} className="text-white" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-extrabold tracking-tight text-primary sm:text-[15px]">
-              CellScope RF
-            </h1>
-            <p className="hidden truncate text-[10px] text-tertiary sm:block">
-              Cellular Tower &amp; Spectrum Explorer
-            </p>
+  const themeButton = (
+    <IconButton
+      onClick={onToggleTheme}
+      title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark (AMOLED) theme'}
+      aria-label="Toggle color theme"
+    >
+      {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+    </IconButton>
+  );
+
+  const sidebarButton = (
+    <IconButton onClick={onToggleSidebar} title="Show or hide the filters &amp; legend sidebar">
+      <ListFilter size={17} />
+    </IconButton>
+  );
+
+  return (
+    <header className="app-header relative z-[1300] shrink-0 border-b border-line bg-panel/95 backdrop-blur-xl">
+      {/* Mobile: two fixed-height rows so the header never reflows or jumps. */}
+      <div className="sm:hidden">
+        <div className="flex h-14 items-center gap-2 px-3">
+          {sidebarButton}
+          <Brand compact />
+          <div className="ml-auto flex items-center gap-1">
+            <Credits creditsLeft={creditsLeft} tone={tone} dot={dot} compact className="hidden min-[360px]:flex" />
+            {locateButton}
+            {themeButton}
           </div>
         </div>
+        <div className="flex h-12 items-center gap-2 border-t border-line/70 px-3">
+          <ApiKeyField
+            apiKey={apiKey}
+            showKey={showKey}
+            onToggleKey={() => setShowKey((value) => !value)}
+            onApiKeyChange={onApiKeyChange}
+            className="min-w-0 flex-1"
+          />
+          <HomePinButton homePin={homePin} onClearHome={onClearHome} />
+          <ScanButton scanning={scanning} scanReady={scanReady} onScan={onScan} />
+        </div>
+      </div>
 
-        <div className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 sm:flex-none">
-          <div
-            className="flex shrink-0 items-center gap-1.5 pr-1"
-            title={`Estimated credits left today. OpenCelliD allows ~${creditAllowance.toLocaleString()} credits/day; a 1.5 km scan box costs ~30 credits per request (extra pages cost more). This is a local estimate — it resets daily.`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
-            <span className={`font-mono text-[11px] font-semibold ${tone}`}>
-              {creditsLeft.toLocaleString()}
-            </span>
-            <span className="text-[10px] text-tertiary">credits</span>
-          </div>
-
-          <div className="group relative order-3 w-full sm:order-none sm:w-[210px] lg:w-[250px]">
-            <KeyRound size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-placeholder" />
-            <input
-              type={showKey ? 'text' : 'password'}
-              value={apiKey}
-              onChange={(event) => onApiKeyChange(event.target.value)}
-              placeholder="OpenCelliD API key"
-              spellCheck={false}
-              autoComplete="off"
-              aria-label="OpenCelliD API key"
-              className="h-9 w-full rounded-lg border border-line bg-raised pl-8 pr-9 text-xs text-primary outline-none transition placeholder:text-placeholder focus:border-accent/60 focus:ring-1 focus:ring-accent/30"
-            />
-            <button
-              type="button"
-              onClick={() => setShowKey((value) => !value)}
-              title={showKey ? 'Hide key' : 'Show key'}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-placeholder transition hover:text-secondary"
-            >
-              {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={onScan}
-            disabled={scanning}
-            title={
-              scanReady
-                ? 'Scans the green 1.5 × 1.5 km box at the map centre. OpenCelliD bills by area (~30 credits per request; extra pages cost more).'
-                : 'Choose a specific area first — zoom in until the scan box turns green, or use “Zoom to scan box”.'
-            }
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 text-xs font-bold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {scanning ? <LoaderCircle size={14} className="animate-spin" /> : <Satellite size={14} />}
-            {scanning ? 'Scanning…' : 'Scan Area'}
-          </button>
-
-          <button
-            type="button"
-            onClick={onLocate}
-            disabled={locating}
-            title="Use my location as rooftop pin"
-            className={`${iconButton} disabled:opacity-60`}
-          >
-            {locating ? <LoaderCircle size={16} className="animate-spin" /> : <LocateFixed size={16} />}
-          </button>
-
-          {homePin && (
-            <button
-              type="button"
-              onClick={onClearHome}
-              title="Clear rooftop pin"
-              className={iconButton}
-            >
-              <MapPin size={16} />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark (AMOLED) theme'}
-            className={iconButton}
-            aria-label="Toggle color theme"
-          >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+      {/* Desktop / tablet: one stable, non-wrapping row. */}
+      <div className="hidden items-center gap-2 px-4 py-2 sm:flex sm:flex-nowrap">
+        {sidebarButton}
+        <Brand />
+        <div className="ml-auto flex min-w-0 items-center gap-1.5">
+          <Credits
+            creditsLeft={creditsLeft}
+            tone={tone}
+            dot={dot}
+            className="hidden lg:flex"
+          />
+          <ApiKeyField
+            apiKey={apiKey}
+            showKey={showKey}
+            onToggleKey={() => setShowKey((value) => !value)}
+            onApiKeyChange={onApiKeyChange}
+            className="w-[160px] md:w-[210px] lg:w-[250px]"
+          />
+          <ScanButton scanning={scanning} scanReady={scanReady} onScan={onScan} />
+          <HomePinButton homePin={homePin} onClearHome={onClearHome} />
+          {locateButton}
+          {themeButton}
         </div>
       </div>
     </header>
