@@ -16,7 +16,7 @@ const MAX_CACHED_BOXES = 30;
 const GRID_DEG = 0.004;
 /** Extra margin added around the scan box so edge masts are included. */
 const BUFFER_M = 250;
-const QUERY_TIMEOUT_MS = 12_000;
+const QUERY_TIMEOUT_MS = 15_000;
 const MAX_ELEMENTS = 50;
 
 const OVERPASS_ENDPOINTS = [
@@ -180,7 +180,8 @@ async function queryOverpass(box: MapViewport, signal?: AbortSignal): Promise<Os
       });
       const text = await response.text();
       if (!response.ok || !text.trimStart().startsWith('{')) {
-        lastError = new Error(`Overpass HTTP ${response.status}`);
+        // Public instances answer with HTML capacity/maintenance pages when busy.
+        lastError = new Error(`Overpass returned a non-JSON response (HTTP ${response.status})`);
         continue;
       }
       const payload = JSON.parse(text) as { elements?: unknown[] };

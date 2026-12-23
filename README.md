@@ -173,13 +173,17 @@ and tenants stay stable), then filters are applied per tower and per sector.
 Map viewport
     │
     ▼
-src/utils/scanArea.ts         1.5 km box, credits estimate, zoom-in guard
+src/utils/scanArea.ts         1.5 km box + zoom-in guard
     │                         (cache hit → skip OpenCelliD entirely)
     ▼
 src/utils/scanCache.ts        load/save successful scans in localStorage
     │
     ▼
-src/utils/opencellid.ts       parse rows, decode EARFCN/NRARFCN, timestamps
+src/utils/opencellid.ts       getInAreaSize pre-count (2 credits) → exact price,
+    │                         empty boxes skipped; then getInArea rows at
+    │                         1 credit per returned cell; decode identifiers
+    │
+    ├──▶ src/utils/osmTowers.ts   optional OSM mast overlay (Overpass, cached)
     │
     ▼
 src/utils/towerAggregator.ts  merge rows into physical towers + sectors
